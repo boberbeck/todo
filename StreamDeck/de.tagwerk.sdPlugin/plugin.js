@@ -85,9 +85,6 @@ function handle(message) {
         browse: null,
         lastImage: null,
       };
-      if (DRAWN_KEYS.indexOf(contexts[context].name) >= 0 && contexts[context].controller === "Keypad") {
-        send({ event: "setTitle", context: context, payload: { title: "", target: 0 } });
-      }
       poll();
       break;
     case "willDisappear":
@@ -607,10 +604,11 @@ function keyToday(ctx) {
   text(ctx, "von " + clock(goal, false), 72, 100, { size: 14, align: "center", color: COLOR.dim });
 }
 
+/** Countdown zum Termin („in 12 min“, „in 2:05 h“) oder Restzeit, wenn er läuft. */
 function eventLine(event) {
-  if (event.laeuft) return "bis " + event.ende;
+  if (event.laeuft) return event.rest_minuten != null ? "noch " + event.rest_minuten + " min" : "bis " + event.ende;
   if (event.in_minuten < 60) return "in " + event.in_minuten + " min";
-  return "um " + event.beginn;
+  return "in " + clock(event.in_minuten * 60, false) + " h";
 }
 
 function keyEvent(ctx) {
@@ -628,113 +626,201 @@ function keyEvent(ctx) {
 
 const KEY_PAINTERS = { timer: keyTimer, pause: keyPause, pomodoro: keyPomodoro, musik: keyMusic, aufgabe: keyTask, heute: keyToday, termin: keyEvent };
 
-// Display der Drehregler (200 × 100 je Regler)
+// Display der Drehregler (200 × 100 je Regler): Kopfzeile mit Symbol, große Zahl, Zeile darunter, Balken.
+
+const ICONS = {
+  fokus: function (ctx, x, y, color) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath(); ctx.arc(x + 7, y + 7, 6.2, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(x + 7, y + 7, 3, 0, Math.PI * 2); ctx.stroke();
+    dot(ctx, x + 7, y + 7, 1.2, color);
+  },
+  uhr: function (ctx, x, y, color) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath(); ctx.arc(x + 7, y + 7, 6.2, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x + 7, y + 3.5); ctx.lineTo(x + 7, y + 7); ctx.lineTo(x + 9.8, y + 8.6); ctx.stroke();
+  },
+  tomate: function (ctx, x, y, color) {
+    dot(ctx, x + 7, y + 8, 5.8, color);
+    ctx.fillStyle = COLOR.green;
+    ctx.beginPath(); ctx.moveTo(x + 7, y + 3.2); ctx.lineTo(x + 3.6, y + 0.8); ctx.lineTo(x + 7, y + 2); ctx.lineTo(x + 10.4, y + 0.8); ctx.closePath(); ctx.fill();
+  },
+  kalender: function (ctx, x, y, color) {
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = 1.6;
+    roundRect(ctx, x + 1, y + 2, 12, 11, 2); ctx.stroke();
+    ctx.fillRect(x + 1, y + 2, 12, 3.4);
+    ctx.fillRect(x + 3.5, y, 1.6, 3); ctx.fillRect(x + 8.9, y, 1.6, 3);
+  },
+  note: function (ctx, x, y, color) {
+    ctx.fillStyle = color;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.8;
+    dot(ctx, x + 4.5, y + 11, 3, color);
+    ctx.beginPath(); ctx.moveTo(x + 7.2, y + 11); ctx.lineTo(x + 7.2, y + 1); ctx.lineTo(x + 12, y + 3.2); ctx.stroke();
+  },
+  tasse: function (ctx, x, y, color) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.7;
+    roundRect(ctx, x + 1, y + 5, 9, 8, 2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(x + 10.5, y + 8.5, 2.4, -Math.PI / 2, Math.PI / 2); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x + 4, y + 3.5); ctx.lineTo(x + 4, y + 0.5); ctx.moveTo(x + 7, y + 3.5); ctx.lineTo(x + 7, y + 0.5); ctx.stroke();
+  },
+};
+
+/** Kopfzeile: Symbol, Bezeichnung in Farbe, rechts eine Angabe. */
+function header(ctx, icon, label, color, right) {
+  ICONS[icon](ctx, 12, 7, color);
+  let room = 156;
+  if (right) {
+    font(ctx, 500, 13);
+    const width = Math.min(80, ctx.measureText(right).width);
+    text(ctx, right, 189, 19, { size: 13, weight: 500, color: COLOR.dim, align: "right", width: 80 });
+    room = 156 - width - 8;
+  }
+  text(ctx, label, 32, 19, { size: 14, weight: 600, color: color, width: room });
+}
+
+function hint(ctx, value) {
+  text(ctx, value, 12, 94, { size: 12, color: COLOR.faint, width: 176 });
+}
+
+/** Pegel, die sich bewegen, solange Musik läuft. */
+function equalizer(ctx, x, y, color) {
+  const now = Date.now() / 1000;
+  for (let i = 0; i < 4; i += 1) {
+    const height = 5 + Math.abs(Math.sin(now * (1.3 + i * 0.37) + i * 1.7)) * 13;
+    ctx.fillStyle = color;
+    roundRect(ctx, x + i * 6, y - height, 4, height, 1.5);
+    ctx.fill();
+  }
+}
 
 function dialProblem(ctx, problem) {
-  text(ctx, problem[0], 14, 44, { size: 18, weight: 600, color: COLOR.dim, width: 172 });
-  lines(ctx, problem[1], 14, 68, { size: 13, color: COLOR.faint, width: 172, lines: 2, lineHeight: 16 });
+  header(ctx, "fokus", "Tagwerk", COLOR.dim);
+  text(ctx, problem[0], 12, 56, { size: 20, weight: 700, color: COLOR.text, width: 176 });
+  lines(ctx, problem[1], 12, 78, { size: 13, color: COLOR.dim, width: 176, lines: 2, lineHeight: 16 });
 }
 
 function dialFocus(ctx, entry) {
   if (entry.browse && tasks && tasks[entry.browse.index]) {
     const task = tasks[entry.browse.index];
-    text(ctx, "Aufgabe wählen", 14, 20, { size: 13, color: COLOR.accent });
-    text(ctx, (entry.browse.index + 1) + "/" + tasks.length, 186, 20, { size: 13, color: COLOR.dim, align: "right" });
-    lines(ctx, task.titel, 14, 46, { size: 18, weight: 600, width: 172, lines: 2, lineHeight: 21 });
-    const hint = task.laeuft ? "Drücken: stoppen" : "Drücken: starten";
-    text(ctx, (task.kunde ? task.kunde + " · " : "") + hint, 14, 92, { size: 12, color: COLOR.dim, width: 172 });
+    header(ctx, "fokus", "Aufgabe wählen", COLOR.accent, (entry.browse.index + 1) + " / " + tasks.length);
+    lines(ctx, task.titel, 12, 46, { size: 19, minSize: 15, weight: 700, width: 176, lines: 2, lineHeight: 22 });
+    hint(ctx, (task.kunde ? task.kunde + " · " : "") + (task.laeuft ? "Drücken: stoppen" : "Drücken: starten"));
     return;
   }
   if (status.mittagspause_sekunden != null) {
-    text(ctx, "Mittagspause", 14, 22, { size: 13, color: COLOR.green });
-    text(ctx, clock(status.mittagspause_sekunden), 14, 72, { size: 36, weight: 700 });
-    text(ctx, "Drücken: weiterarbeiten", 14, 92, { size: 12, color: COLOR.dim, width: 172 });
+    header(ctx, "tasse", "Mittagspause", COLOR.green);
+    text(ctx, clock(status.mittagspause_sekunden), 12, 66, { size: 40, weight: 700 });
+    hint(ctx, "Drücken: weiterarbeiten");
     return;
   }
-  const running = status.laeuft;
-  const label = running ? (status.kunde || "Läuft") : "Gestoppt";
-  if (running) dot(ctx, 18, 16, 4, COLOR.accent);
-  text(ctx, label, running ? 28 : 14, 21, { size: 13, color: running ? COLOR.accent : COLOR.dim, width: 120 });
-  if (running && status.aufgabe_heute_sekunden != null) {
-    text(ctx, "heute " + clock(status.aufgabe_heute_sekunden, false), 186, 21, { size: 12, color: COLOR.dim, align: "right" });
+  if (!status.laeuft) {
+    header(ctx, "fokus", "Fokus", COLOR.dim, "heute " + clock(status.heute_sekunden, false));
+    lines(ctx, status.fokus || "Keine Aufgabe", 12, 46, { size: 18, minSize: 14, weight: 700, width: 176, lines: 2, lineHeight: 21 });
+    playIcon(ctx, 12, 81, 13, COLOR.accent);
+    text(ctx, "Drücken: starten", 30, 93, { size: 12, color: COLOR.dim, width: 160 });
+    return;
   }
-  text(ctx, running ? status.aufgabe : (status.fokus || "Keine Aufgabe"), 14, 44, { size: 17, weight: 600, width: 172 });
-  if (running) {
-    text(ctx, clock(taskSeconds(entry.settings)), 14, 82, { size: 34, weight: 700, color: COLOR.text });
-    const progress = taskProgress();
-    if (progress) bar(ctx, 14, 90, 172, 5, progress.value, progress.color);
-  } else {
-    playIcon(ctx, 14, 58, 22, COLOR.accent);
-    text(ctx, "Drücken: starten", 44, 76, { size: 15, color: COLOR.dim });
-    text(ctx, "Drehen: andere Aufgabe", 14, 95, { size: 11, color: COLOR.faint });
-  }
+  ctx.fillStyle = COLOR.accentBg;
+  ctx.fillRect(0, 0, 200, 100);
+  header(ctx, "fokus", status.kunde || "Läuft", COLOR.accent, "heute " + clock(status.aufgabe_heute_sekunden, false));
+  text(ctx, status.aufgabe, 12, 42, { size: 16, weight: 600, width: 176 });
+  text(ctx, clock(taskSeconds(entry.settings)), 12, 80, { size: 38, weight: 700 });
+  const progress = taskProgress();
+  if (progress) bar(ctx, 12, 88, 176, 6, progress.value, progress.color);
 }
 
 function dialPomodoro(ctx) {
   const p = status.pomodoro;
   if (!status.pomodoro_an) {
-    text(ctx, "Pomodoro aus", 14, 44, { size: 18, weight: 600, color: COLOR.dim });
-    text(ctx, "Drücken: einschalten", 14, 70, { size: 13, color: COLOR.faint });
+    header(ctx, "tomate", "Pomodoro", COLOR.faint);
+    text(ctx, "Aus", 12, 64, { size: 34, weight: 700, color: COLOR.dim });
+    hint(ctx, "Drücken: einschalten");
     return;
   }
   if (!p) {
-    text(ctx, "Pomodoro", 14, 21, { size: 13, color: COLOR.accent });
-    text(ctx, "Bereit", 14, 62, { size: 30, weight: 700 });
-    text(ctx, "Drücken: Timer starten", 14, 88, { size: 12, color: COLOR.dim });
+    header(ctx, "tomate", "Pomodoro", COLOR.accent);
+    text(ctx, "Bereit", 12, 64, { size: 34, weight: 700 });
+    hint(ctx, "Drücken: Timer starten");
     return;
   }
   if (p.phase === "bereit") {
-    text(ctx, "Pause vorbei", 14, 21, { size: 13, color: COLOR.green });
-    text(ctx, "Weiter?", 14, 62, { size: 30, weight: 700, color: COLOR.green });
-    text(ctx, "Drücken: nächste Runde", 14, 88, { size: 12, color: COLOR.dim });
+    ctx.fillStyle = COLOR.greenBg;
+    ctx.fillRect(0, 0, 200, 100);
+    header(ctx, "tomate", "Pause vorbei", COLOR.green);
+    text(ctx, "Weiter?", 12, 64, { size: 34, weight: 700, color: COLOR.green });
+    hint(ctx, "Drücken: nächste Runde");
     return;
   }
   const work = p.phase === "arbeit";
   const color = work ? COLOR.accent : COLOR.green;
-  text(ctx, work ? "Pomodoro · Runde " + p.runde + "/" + p.runden : (p.lang ? "Lange Pause" : "Kurze Pause"), 14, 21, { size: 13, color: color, width: 172 });
-  text(ctx, clock(p.rest_sekunden), 14, 64, { size: 36, weight: 700 });
-  bar(ctx, 14, 76, 172, 6, p.dauer_sekunden ? 1 - p.rest_sekunden / p.dauer_sekunden : 0, color);
-  const hint = work ? (status.laeuft ? status.aufgabe || "" : "Drücken: weiter") : "Drücken: überspringen";
-  text(ctx, hint, 14, 96, { size: 12, color: COLOR.dim, width: 172 });
+  if (!work) {
+    ctx.fillStyle = COLOR.greenBg;
+    ctx.fillRect(0, 0, 200, 100);
+  }
+  header(ctx, "tomate", work ? "Runde " + p.runde + " von " + p.runden : (p.lang ? "Lange Pause" : "Kurze Pause"), color);
+  text(ctx, clock(p.rest_sekunden), 12, 66, { size: 40, weight: 700 });
+  bar(ctx, 12, 76, 176, 6, p.dauer_sekunden ? 1 - p.rest_sekunden / p.dauer_sekunden : 0, color);
+  text(ctx, work ? (status.laeuft ? status.aufgabe || "" : "Timer steht · drücken: weiter") : "Drücken: überspringen", 12, 95, { size: 12, color: COLOR.dim, width: 176 });
 }
 
 function pageDots(ctx, page) {
-  dot(ctx, 176, 14, 3, page === 0 ? COLOR.text : COLOR.faint);
-  dot(ctx, 186, 14, 3, page === 1 ? COLOR.text : COLOR.faint);
+  dot(ctx, 178, 13, 2.6, page === 0 ? COLOR.text : COLOR.faint);
+  dot(ctx, 187, 13, 2.6, page === 1 ? COLOR.text : COLOR.faint);
 }
 
 function dialToday(ctx, entry) {
-  pageDots(ctx, entry.page);
   if (entry.page === 1) {
     const event = status.termin;
-    text(ctx, event && event.laeuft ? "Jetzt" : "Nächster Termin", 14, 21, { size: 13, color: COLOR.accent });
     if (!event) {
-      text(ctx, "Heute keine mehr", 14, 58, { size: 18, weight: 600, color: COLOR.dim });
+      header(ctx, "kalender", "Termine", COLOR.dim);
+      pageDots(ctx, entry.page);
+      text(ctx, "Heute keine mehr", 12, 62, { size: 20, weight: 700, color: COLOR.dim });
       return;
     }
     const soon = !event.laeuft && event.in_minuten <= 10;
-    text(ctx, event.beginn, 14, 56, { size: 28, weight: 700, color: event.laeuft ? COLOR.green : (soon ? COLOR.red : COLOR.text) });
-    text(ctx, eventLine(event), 186, 56, { size: 13, color: COLOR.dim, align: "right" });
-    text(ctx, event.titel, 14, 84, { size: 15, weight: 600, width: 172 });
+    const color = event.laeuft ? COLOR.green : (soon ? COLOR.red : COLOR.accent);
+    if (soon) {
+      ctx.fillStyle = "#3a1f1a";
+      ctx.fillRect(0, 0, 200, 100);
+    }
+    header(ctx, "kalender", event.laeuft ? "Jetzt" : "Nächster Termin", color);
+    pageDots(ctx, entry.page);
+    text(ctx, event.beginn, 12, 60, { size: 34, weight: 700, color: event.laeuft ? COLOR.text : (soon ? COLOR.red : COLOR.text) });
+    text(ctx, eventLine(event), 188, 60, { size: 12, weight: 600, color: color, align: "right", width: 80 });
+    text(ctx, event.titel, 12, event.laeuft ? 82 : 88, { size: 15, weight: 600, width: 176 });
+    if (event.laeuft && event.dauer_minuten) bar(ctx, 12, 89, 176, 5, 1 - event.rest_minuten / event.dauer_minuten, COLOR.green);
     return;
   }
   const goal = status.heute_ziel_sekunden || 1;
   const done = status.heute_sekunden;
-  text(ctx, "Heute", 14, 21, { size: 13, color: COLOR.accent });
-  text(ctx, clock(done, false) + " h", 14, 60, { size: 32, weight: 700 });
-  text(ctx, "von " + clock(goal, false), 186, 60, { size: 13, color: COLOR.dim, align: "right" });
-  bar(ctx, 14, 72, 172, 6, done / goal, done >= goal ? COLOR.green : COLOR.accent);
-  text(ctx, status.offen_heute + " offen · " + status.erledigt_heute + " erledigt", 14, 95, { size: 12, color: COLOR.dim, width: 172 });
+  const reached = done >= goal;
+  header(ctx, "uhr", "Heute", reached ? COLOR.green : COLOR.accent);
+  pageDots(ctx, entry.page);
+  text(ctx, clock(done, false), 12, 62, { size: 38, weight: 700 });
+  text(ctx, Math.round((done / goal) * 100) + " %", 188, 62, { size: 16, weight: 600, color: reached ? COLOR.green : COLOR.accent, align: "right" });
+  bar(ctx, 12, 72, 176, 6, done / goal, reached ? COLOR.green : COLOR.accent);
+  text(ctx, "Ziel " + clock(goal, false) + " · " + status.offen_heute + " offen · " + status.erledigt_heute + " erledigt", 12, 94, { size: 12, color: COLOR.dim, width: 176 });
 }
 
 function dialMusic(ctx) {
   const playing = status.musik === "spielt";
-  text(ctx, status.musik_quelle || "Fokusmusik", 14, 21, { size: 13, color: playing ? COLOR.accent : COLOR.dim, width: 140 });
-  if (playing) playIcon(ctx, 172, 10, 13, COLOR.accent);
-  else pauseIcon(ctx, 172, 10, 13, COLOR.dim);
-  const title = status.titel || (playing ? "Läuft" : "Drücken: abspielen");
-  lines(ctx, title, 14, 48, { size: 17, weight: 600, width: 172, lines: 2, lineHeight: 21, color: playing ? COLOR.text : COLOR.dim });
-  if (status.musik_weiter) text(ctx, "Drehen: nächster Titel", 14, 94, { size: 11, color: COLOR.faint });
+  header(ctx, "note", status.musik_quelle || "Fokusmusik", playing ? COLOR.accent : COLOR.dim);
+  if (playing) equalizer(ctx, 166, 22, COLOR.accent);
+  else pauseIcon(ctx, 176, 7, 12, COLOR.dim);
+  if (status.musik === "aus" || !status.titel) {
+    text(ctx, playing ? "Läuft" : "Stille", 12, 60, { size: 26, weight: 700, color: playing ? COLOR.text : COLOR.dim });
+    hint(ctx, "Drücken: abspielen");
+    return;
+  }
+  lines(ctx, status.titel, 12, 46, { size: 19, minSize: 15, weight: 700, width: 176, lines: status.kuenstler ? 1 : 2, lineHeight: 22, color: playing ? COLOR.text : COLOR.dim });
+  if (status.kuenstler) text(ctx, status.kuenstler, 12, 68, { size: 14, color: COLOR.dim, width: 176 });
+  hint(ctx, status.musik_weiter ? "Drehen: nächster Titel" : (playing ? "Drücken: Pause" : "Drücken: weiter"));
 }
 
 const DIAL_PAINTERS = { "dial-fokus": dialFocus, "dial-pomodoro": dialPomodoro, "dial-heute": dialToday, "dial-musik": dialMusic };

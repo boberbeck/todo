@@ -1148,6 +1148,7 @@ final class AppModel {
             status["fokus_id"] = focus.id.uuidString
         }
         if let title = music.trackTitle { status["titel"] = title }
+        if let artist = music.trackArtist, !artist.isEmpty { status["kuenstler"] = artist }
         if let event = nextControlEvent(now: current) { status["termin"] = event }
         return status
     }
@@ -1166,6 +1167,8 @@ final class AppModel {
             "ende": formatter.string(from: event.end),
             "laeuft": event.start <= current,
             "in_minuten": max(0, Int(event.start.timeIntervalSince(current) / 60)),
+            "rest_minuten": max(0, Int(event.end.timeIntervalSince(current) / 60)),
+            "dauer_minuten": max(1, Int(event.end.timeIntervalSince(event.start) / 60)),
         ]
     }
 

@@ -1,7 +1,7 @@
 {
   "UUID": "de.tagwerk",
   "Name": "Tagwerk",
-  "Version": "1.1.0.0",
+  "Version": "1.2.0.0",
   "Author": "Tagwerk",
   "Description": "Tagwerk auf dem Stream Deck: Timer, Aufgaben, Pomodoro, Tagesziel, Termine und Fokusmusik, live auf den Tasten und dem Display der Drehregler.",
   "Icon": "imgs/plugin",
@@ -21,6 +21,101 @@
   ],
   "Actions": [
     {
+      "UUID": "de.tagwerk.dial-fokus",
+      "Name": "Fokus & Timer",
+      "Icon": "imgs/actions/fokus-list",
+      "Tooltip": "Laufende Aufgabe und Zeit auf dem Display; drehen wählt eine andere Aufgabe",
+      "Controllers": [
+        "Encoder"
+      ],
+      "Encoder": {
+        "layout": "layouts/canvas.json",
+        "Icon": "imgs/actions/fokus",
+        "TriggerDescription": {
+          "Rotate": "Aufgabe wählen",
+          "Push": "Starten / Stoppen",
+          "Touch": "Fokus öffnen",
+          "LongTouch": "Zeit nachtragen"
+        }
+      },
+      "States": [
+        {
+          "Image": "imgs/actions/fokus"
+        }
+      ]
+    },
+    {
+      "UUID": "de.tagwerk.dial-pomodoro",
+      "Name": "Pomodoro",
+      "Icon": "imgs/actions/pomodoro-list",
+      "Tooltip": "Restzeit der Runde mit Balken; drücken für weiter",
+      "Controllers": [
+        "Encoder"
+      ],
+      "Encoder": {
+        "layout": "layouts/canvas.json",
+        "Icon": "imgs/actions/pomodoro",
+        "TriggerDescription": {
+          "Push": "Start / Weiter",
+          "Touch": "Fokus öffnen",
+          "LongTouch": "Pomodoro an/aus"
+        }
+      },
+      "States": [
+        {
+          "Image": "imgs/actions/pomodoro"
+        }
+      ]
+    },
+    {
+      "UUID": "de.tagwerk.dial-heute",
+      "Name": "Heute & Termin",
+      "Icon": "imgs/actions/heute-list",
+      "Tooltip": "Erfasste Zeit gegen das Tagesziel und der nächste Termin",
+      "Controllers": [
+        "Encoder"
+      ],
+      "Encoder": {
+        "layout": "layouts/canvas.json",
+        "Icon": "imgs/actions/heute",
+        "TriggerDescription": {
+          "Rotate": "Heute / Termin",
+          "Push": "Tagwerk öffnen",
+          "Touch": "Heute / Termin",
+          "LongTouch": "Tag abschließen"
+        }
+      },
+      "States": [
+        {
+          "Image": "imgs/actions/heute"
+        }
+      ]
+    },
+    {
+      "UUID": "de.tagwerk.dial-musik",
+      "Name": "Fokusmusik",
+      "Icon": "imgs/actions/musik-list",
+      "Tooltip": "Was gerade läuft; drücken spielt oder pausiert",
+      "Controllers": [
+        "Encoder"
+      ],
+      "Encoder": {
+        "layout": "layouts/canvas.json",
+        "Icon": "imgs/actions/musik",
+        "TriggerDescription": {
+          "Rotate": "Nächster Titel",
+          "Push": "Wiedergabe / Pause",
+          "Touch": "Wiedergabe / Pause",
+          "LongTouch": "Fokus öffnen"
+        }
+      },
+      "States": [
+        {
+          "Image": "imgs/actions/musik"
+        }
+      ]
+    },
+    {
       "UUID": "de.tagwerk.timer",
       "Name": "Timer",
       "Icon": "imgs/actions/timer-list",
@@ -34,11 +129,10 @@
           "Image": "imgs/actions/timer",
           "TitleAlignment": "bottom",
           "FontSize": "11",
-          "ShowTitle": false,
+          "ShowTitle": true,
           "Title": ""
         }
-      ],
-      "UserTitleEnabled": false
+      ]
     },
     {
       "UUID": "de.tagwerk.aufgabe",
@@ -54,11 +148,10 @@
           "Image": "imgs/actions/aufgabe",
           "TitleAlignment": "bottom",
           "FontSize": "11",
-          "ShowTitle": false,
+          "ShowTitle": true,
           "Title": ""
         }
-      ],
-      "UserTitleEnabled": false
+      ]
     },
     {
       "UUID": "de.tagwerk.stopp",
@@ -93,11 +186,10 @@
           "Image": "imgs/actions/pause",
           "TitleAlignment": "bottom",
           "FontSize": "11",
-          "ShowTitle": false,
+          "ShowTitle": true,
           "Title": ""
         }
-      ],
-      "UserTitleEnabled": false
+      ]
     },
     {
       "UUID": "de.tagwerk.pomodoro",
@@ -113,11 +205,10 @@
           "Image": "imgs/actions/pomodoro",
           "TitleAlignment": "bottom",
           "FontSize": "11",
-          "ShowTitle": false,
+          "ShowTitle": true,
           "Title": ""
         }
-      ],
-      "UserTitleEnabled": false
+      ]
     },
     {
       "UUID": "de.tagwerk.pomodoro-weiter",
@@ -152,11 +243,10 @@
           "Image": "imgs/actions/heute",
           "TitleAlignment": "bottom",
           "FontSize": "11",
-          "ShowTitle": false,
+          "ShowTitle": true,
           "Title": ""
         }
-      ],
-      "UserTitleEnabled": false
+      ]
     },
     {
       "UUID": "de.tagwerk.termin",
@@ -172,11 +262,10 @@
           "Image": "imgs/actions/termin",
           "TitleAlignment": "bottom",
           "FontSize": "11",
-          "ShowTitle": false,
+          "ShowTitle": true,
           "Title": ""
         }
-      ],
-      "UserTitleEnabled": false
+      ]
     },
     {
       "UUID": "de.tagwerk.musik",
@@ -192,11 +281,10 @@
           "Image": "imgs/actions/musik",
           "TitleAlignment": "bottom",
           "FontSize": "11",
-          "ShowTitle": false,
+          "ShowTitle": true,
           "Title": ""
         }
-      ],
-      "UserTitleEnabled": false
+      ]
     },
     {
       "UUID": "de.tagwerk.weiter",
@@ -366,101 +454,6 @@
           "FontSize": "11",
           "ShowTitle": true,
           "Title": "Tagwerk"
-        }
-      ]
-    },
-    {
-      "UUID": "de.tagwerk.dial-fokus",
-      "Name": "Fokus",
-      "Icon": "imgs/actions/fokus-list",
-      "Tooltip": "Laufende Aufgabe und Zeit auf dem Display; drehen wählt eine andere Aufgabe",
-      "Controllers": [
-        "Encoder"
-      ],
-      "Encoder": {
-        "layout": "layouts/canvas.json",
-        "Icon": "imgs/actions/fokus",
-        "TriggerDescription": {
-          "Rotate": "Aufgabe wählen",
-          "Push": "Starten / Stoppen",
-          "Touch": "Fokus öffnen",
-          "LongTouch": "Zeit nachtragen"
-        }
-      },
-      "States": [
-        {
-          "Image": "imgs/actions/fokus"
-        }
-      ]
-    },
-    {
-      "UUID": "de.tagwerk.dial-pomodoro",
-      "Name": "Pomodoro",
-      "Icon": "imgs/actions/pomodoro-list",
-      "Tooltip": "Restzeit der Runde mit Balken; drücken für weiter",
-      "Controllers": [
-        "Encoder"
-      ],
-      "Encoder": {
-        "layout": "layouts/canvas.json",
-        "Icon": "imgs/actions/pomodoro",
-        "TriggerDescription": {
-          "Push": "Start / Weiter",
-          "Touch": "Fokus öffnen",
-          "LongTouch": "Pomodoro an/aus"
-        }
-      },
-      "States": [
-        {
-          "Image": "imgs/actions/pomodoro"
-        }
-      ]
-    },
-    {
-      "UUID": "de.tagwerk.dial-heute",
-      "Name": "Heute & Termin",
-      "Icon": "imgs/actions/heute-list",
-      "Tooltip": "Erfasste Zeit gegen das Tagesziel und der nächste Termin",
-      "Controllers": [
-        "Encoder"
-      ],
-      "Encoder": {
-        "layout": "layouts/canvas.json",
-        "Icon": "imgs/actions/heute",
-        "TriggerDescription": {
-          "Rotate": "Heute / Termin",
-          "Push": "Tagwerk öffnen",
-          "Touch": "Heute / Termin",
-          "LongTouch": "Tag abschließen"
-        }
-      },
-      "States": [
-        {
-          "Image": "imgs/actions/heute"
-        }
-      ]
-    },
-    {
-      "UUID": "de.tagwerk.dial-musik",
-      "Name": "Fokusmusik",
-      "Icon": "imgs/actions/musik-list",
-      "Tooltip": "Was gerade läuft; drücken spielt oder pausiert",
-      "Controllers": [
-        "Encoder"
-      ],
-      "Encoder": {
-        "layout": "layouts/canvas.json",
-        "Icon": "imgs/actions/musik",
-        "TriggerDescription": {
-          "Rotate": "Nächster Titel",
-          "Push": "Wiedergabe / Pause",
-          "Touch": "Wiedergabe / Pause",
-          "LongTouch": "Fokus öffnen"
-        }
-      },
-      "States": [
-        {
-          "Image": "imgs/actions/musik"
         }
       ]
     }
