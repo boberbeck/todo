@@ -542,7 +542,7 @@ struct UpdatePromptView: View {
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            if let status = updater.status, updater.isInstalling || status.contains("fehlgeschlagen") || status.contains("nicht") {
+            if let status = updater.status, updater.isInstalling || status.contains("fehlgeschlagen") || status.contains("nicht") || status == Updater.rebuildingMessage {
                 HStack(spacing: 8) {
                     if updater.isInstalling { ProgressView().controlSize(.small) }
                     Text(status)

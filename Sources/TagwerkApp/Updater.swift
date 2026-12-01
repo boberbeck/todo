@@ -79,7 +79,13 @@ final class Updater {
         guard pendingAutoInstall, goodMoment, !isInstalling, installsAutomatically else { return }
         pendingAutoInstall = false
         AppLog.info("Update", "Wird ohne Nachfrage eingesetzt (gerade nichts los)")
-        Task { await install() }
+        Task { await install(userInitiated: false) }
+    }
+
+    /// In ein paar Minuten noch einmal prüfen statt erst in einer Stunde.
+    private func checkAgainSoon() {
+        let interval: TimeInterval = installsAutomatically ? 3600 : 6 * 3600
+        lastCheck = Date().addingTimeInterval(-interval + 5 * 60)
     }
 
     func check(userInitiated: Bool) async {
@@ -106,12 +112,7 @@ final class Updater {
                     : "Tagwerk ist aktuell (Stand \(currentBuild ?? "?"))."
                 return
             }
-            var changes: [String] = []
-            if let build = currentBuild,
-               let compare = try? await Self.send(ReleaseCheck.compareRequest(repository: Self.repository, base: build, head: release.commit, token: token)) {
-                changes = ReleaseCheck.parseChanges(compare)
-            }
-            available = Available(release: release, changes: changes)
+            available = Available(release: release, changes: await changes(to: release, token: token))
             AppLog.info("Update", "Neue Fassung \(release.shortCommit) verfügbar (laufend: \(currentBuild ?? "?"))")
             if !userInitiated, installsAutomatically {
                 // Ohne Nachfrage, sobald gerade nichts los ist
@@ -138,8 +139,8 @@ final class Updater {
     // MARK: Installieren
 
     /// Lädt die DMG, prüft die App darin, ersetzt die laufende App und startet neu.
-    func install() async {
-        guard let available, let url = available.release.dmgURL else { return }
+    func install(userInitiated: Bool = true) async {
+        guard var available = self.available, !isInstalling else { return }
         let token = hasToken ? Keychain.get(account: Self.tokenAccount) : nil
         let target = Bundle.main.bundleURL
         guard target.pathExtension == "app", !target.path.contains("/AppTranslocation/") else {
@@ -154,13 +155,36 @@ final class Updater {
         }
         isInstalling = true
         showsPrompt = false
-        status = "Lädt die neue Fassung …"
+        status = "Sucht die neueste Fassung …"
         do {
+            // Das Release „aktuell“ wird bei jedem neuen Stand komplett neu angelegt; die gemerkte Adresse der DMG
+            // gilt dann nicht mehr. Daher direkt vor dem Laden frisch nachsehen (und gleich die neueste Fassung nehmen).
+            let release = try await freshRelease(token: token)
+            guard release.isNewer(thanBuild: currentBuild) else {
+                self.available = nil
+                pendingAutoInstall = false
+                isInstalling = false
+                status = "Tagwerk ist aktuell (Stand \(currentBuild ?? "?"))."
+                return
+            }
+            if release.commit != available.release.commit {
+                AppLog.info("Update", "Inzwischen gibt es Stand \(release.shortCommit), der wird genommen")
+                available = Available(release: release, changes: await changes(to: release, token: token))
+            } else {
+                available.release = release
+            }
+            self.available = available
+            guard let url = release.dmgURL else { throw UpdateError(Self.rebuildingMessage, status: 404) }
+
+            status = "Lädt die neue Fassung …"
             let work = FileManager.default.temporaryDirectory.appendingPathComponent("tagwerk-update-\(UUID().uuidString)")
             try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
             let (downloaded, response) = try await URLSession.shared.download(for: ReleaseCheck.assetRequest(url, token: token))
-            guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-                throw UpdateError("Download fehlgeschlagen (HTTP \((response as? HTTPURLResponse)?.statusCode ?? 0)).")
+            let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+            guard code == 200 else {
+                // 404: das Release wurde genau jetzt neu angelegt
+                if code == 404 { throw UpdateError(Self.rebuildingMessage, status: 404) }
+                throw UpdateError("Download fehlgeschlagen (HTTP \(code)).")
             }
             let dmg = work.appendingPathComponent("Tagwerk.dmg")
             try FileManager.default.moveItem(at: downloaded, to: dmg)
@@ -185,6 +209,13 @@ final class Updater {
             UserDefaults.standard.set(available.release.shortCommit, forKey: Self.justInstalledKey)
             try launchReplacement(staged: staged, target: target, work: work)
             NSApp.terminate(nil)
+        } catch let error as UpdateError where error.status == 404 {
+            // Neue Fassung wird gerade gebaut: kein Fehler, in ein paar Minuten klappt es
+            isInstalling = false
+            status = error.description
+            AppLog.info("Update", "Release wird gerade neu gebaut, neuer Versuch in ein paar Minuten")
+            checkAgainSoon()
+            showsPrompt = userInitiated
         } catch {
             isInstalling = false
             status = "Update fehlgeschlagen: \(error)"
@@ -192,6 +223,25 @@ final class Updater {
             // Ging es von selbst schief, lieber einmal nachfragen (mit dem Grund in den Einstellungen)
             showsPrompt = true
         }
+    }
+
+    static let rebuildingMessage = "Die neue Fassung wird gerade frisch gebaut. Tagwerk versucht es in ein paar Minuten von selbst noch einmal."
+
+    /// Release „aktuell“ frisch von GitHub. Fehlt es gerade, wird es eben neu gebaut (die Prüfung davor hat es ja gesehen).
+    private func freshRelease(token: String?) async throws -> ReleaseInfo {
+        do {
+            return try ReleaseCheck.parseRelease(await Self.send(ReleaseCheck.releaseRequest(repository: Self.repository, tag: Self.tag, token: token)))
+        } catch let error as UpdateError where error.status == 404 {
+            throw UpdateError(Self.rebuildingMessage, status: 404)
+        }
+    }
+
+    /// Commit-Titel zwischen laufender und neuer Fassung („Was ist neu“).
+    private func changes(to release: ReleaseInfo, token: String?) async -> [String] {
+        guard let build = currentBuild,
+              let compare = try? await Self.send(ReleaseCheck.compareRequest(repository: Self.repository, base: build, head: release.commit, token: token))
+        else { return [] }
+        return ReleaseCheck.parseChanges(compare)
     }
 
     /// Nach einem Neustart durch ein Update: welche Fassung eingesetzt wurde (einmalig).
