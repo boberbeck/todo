@@ -199,6 +199,9 @@ enum Preferences {
     static let calendarHourHeightKey = "calendarHourHeight"
     /// Ordner, in dem neue Kundenordner für Claude Code entstehen (leer = ~/Kunden)
     static let customerFoldersBaseKey = "customerFoldersBase"
+    /// Steuerung über Stream Deck und Links (lokal, mit Schlüssel)
+    static let controlEnabledKey = "controlEnabled"
+    static let controlPortKey = "controlPort"
     /// Outlook (Microsoft 365): Schalter, App-Registrierung, angemeldetes Konto, Mail-Import, übernommene Mails
     static let outlookEnabledKey = "outlookEnabled"
     static let outlookTenantKey = "outlookTenant"

@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Tagwerk</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; font-size: 12px; color: #d8d8d8; background: transparent; margin: 0; padding: 8px 12px; }
+    label { display: block; margin: 10px 0 4px; color: #9a9a9a; }
+    input { width: 100%; box-sizing: border-box; background: #3d3d3d; border: 1px solid #555; border-radius: 4px; color: #e8e8e8; padding: 5px 6px; font-size: 12px; }
+    input:focus { outline: none; border-color: #f7a048; }
+    #state { margin-top: 10px; color: #9a9a9a; line-height: 1.4; }
+    .ok { color: #7cc47f !important; }
+    .hint { margin-top: 10px; color: #7a7a7a; line-height: 1.4; }
+  </style>
+  <script src="pi.js"></script>
+</head>
+<body>
+  <label for="key">Schlüssel aus Tagwerk</label>
+  <input id="key" type="password" placeholder="Einstellungen › Allgemein › Stream Deck" oninput="save()">
+  <label for="port">Port</label>
+  <input id="port" type="number" min="1024" max="65535" placeholder="8766" oninput="save()">
+  <div id="state">Prüft …</div>
+  <div class="hint">Gilt für alle Tagwerk-Tasten. In Tagwerk muss „Steuerung über Stream Deck und Links“ eingeschaltet sein.</div>
+</body>
+</html>

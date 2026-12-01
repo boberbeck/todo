@@ -44,7 +44,7 @@ products.append(.executable(name: "Tagwerk", targets: ["TagwerkApp"]))
 targets.append(
     .executableTarget(
         name: "TagwerkApp",
-        dependencies: ["TagwerkCore"],
+        dependencies: ["TagwerkCore", "TagwerkMCP"],
         linkerSettings: [
             // Info.plist mit Berechtigungstexten in die Programmdatei einbetten,
             // damit auch `swift run` nach dem Kalender fragen darf.

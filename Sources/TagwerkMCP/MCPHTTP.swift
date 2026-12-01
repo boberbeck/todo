@@ -58,7 +58,7 @@ public struct HTTPResponse: Equatable {
         self.body = body
     }
 
-    static func text(_ status: Int, _ text: String) -> HTTPResponse {
+    public static func text(_ status: Int, _ text: String) -> HTTPResponse {
         HTTPResponse(status: status, headers: ["Content-Type": "text/plain; charset=utf-8"], body: Data(text.utf8))
     }
 
@@ -89,8 +89,13 @@ public struct HTTPResponse: Equatable {
     }
 }
 
+/// Beantwortet eine HTTP-Anfrage (ohne Netzwerk, damit es testbar bleibt).
+public protocol HTTPResponding: AnyObject {
+    func respond(to request: HTTPRequest) -> HTTPResponse
+}
+
 /// Beantwortet HTTP-Anfragen mit dem MCP-Server. Ohne Netzwerk, damit es testbar bleibt.
-public final class MCPHTTPHandler {
+public final class MCPHTTPHandler: HTTPResponding {
     private let server: MCPServer
     private let token: String
     private let lock = NSLock()
@@ -170,14 +175,38 @@ public final class MCPHTTPListener {
         }
     }
 
-    private let handler: MCPHTTPHandler
+    private let handler: any HTTPResponding
     private let port: UInt16
     private var socketFD: Int32 = -1
+    private var stopped = false
     private static let maximumRequestSize = 4 * 1024 * 1024
 
-    public init(handler: MCPHTTPHandler, port: UInt16) {
+    public init(handler: any HTTPResponding, port: UInt16) {
         self.handler = handler
         self.port = port
+    }
+
+    /// Schließt den Port; `serveUntilStopped()` kehrt danach zurück.
+    public func stop() {
+        stopped = true
+        guard socketFD >= 0 else { return }
+        shutdown(socketFD, Int32(SHUT_RDWR))
+        close(socketFD)
+        socketFD = -1
+    }
+
+    /// Wie `run()`, kehrt aber nach `stop()` zurück (für einen Zugang, der sich abschalten lässt).
+    public func serveUntilStopped() {
+        while !stopped {
+            let client = accept(socketFD, nil, nil)
+            guard client >= 0 else {
+                if stopped { return }
+                continue
+            }
+            DispatchQueue.global(qos: .userInitiated).async { [handler] in
+                Self.serve(client, handler: handler)
+            }
+        }
     }
 
     /// Öffnet den Port. Danach `run()` aufrufen.
@@ -225,7 +254,7 @@ public final class MCPHTTPListener {
         }
     }
 
-    private static func serve(_ client: Int32, handler: MCPHTTPHandler) {
+    private static func serve(_ client: Int32, handler: any HTTPResponding) {
         defer { close(client) }
         var timeout = timeval(tv_sec: 15, tv_usec: 0)
         setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))

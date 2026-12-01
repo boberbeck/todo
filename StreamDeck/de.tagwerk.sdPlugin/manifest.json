@@ -1,0 +1,214 @@
+{
+  "UUID": "de.tagwerk",
+  "Name": "Tagwerk",
+  "Version": "1.0.0.0",
+  "Author": "Tagwerk",
+  "Description": "Tagwerk auf dem Stream Deck: Timer, Mittagspause, Pomodoro und Fokusmusik, mit laufender Zeit auf der Taste.",
+  "Icon": "imgs/plugin",
+  "Category": "Tagwerk",
+  "CategoryIcon": "imgs/category",
+  "CodePath": "plugin.html",
+  "PropertyInspectorPath": "pi.html",
+  "SDKVersion": 2,
+  "Software": {
+    "MinimumVersion": "6.0"
+  },
+  "OS": [
+    {
+      "Platform": "mac",
+      "MinimumVersion": "12"
+    }
+  ],
+  "Actions": [
+    {
+      "UUID": "de.tagwerk.timer",
+      "Name": "Timer",
+      "Icon": "imgs/actions/timer-list",
+      "Tooltip": "Timer der Fokus-Aufgabe starten oder stoppen; zeigt die laufende Zeit",
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": true,
+      "States": [
+        {
+          "Image": "imgs/actions/timer",
+          "Title": "",
+          "TitleAlignment": "bottom",
+          "FontSize": "11",
+          "ShowTitle": true
+        }
+      ]
+    },
+    {
+      "UUID": "de.tagwerk.stopp",
+      "Name": "Timer stoppen",
+      "Icon": "imgs/actions/stopp-list",
+      "Tooltip": "Laufenden Timer stoppen",
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": true,
+      "States": [
+        {
+          "Image": "imgs/actions/stopp",
+          "Title": "Stopp",
+          "TitleAlignment": "bottom",
+          "FontSize": "11",
+          "ShowTitle": true
+        }
+      ]
+    },
+    {
+      "UUID": "de.tagwerk.pause",
+      "Name": "Mittagspause",
+      "Icon": "imgs/actions/pause-list",
+      "Tooltip": "Mittagspause starten oder beenden; zeigt, wie lange sie läuft",
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": true,
+      "States": [
+        {
+          "Image": "imgs/actions/pause",
+          "Title": "",
+          "TitleAlignment": "bottom",
+          "FontSize": "11",
+          "ShowTitle": true
+        }
+      ]
+    },
+    {
+      "UUID": "de.tagwerk.pomodoro",
+      "Name": "Pomodoro",
+      "Icon": "imgs/actions/pomodoro-list",
+      "Tooltip": "Pomodoro an oder aus; zeigt die Restzeit der Runde",
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": true,
+      "States": [
+        {
+          "Image": "imgs/actions/pomodoro",
+          "Title": "",
+          "TitleAlignment": "bottom",
+          "FontSize": "11",
+          "ShowTitle": true
+        }
+      ]
+    },
+    {
+      "UUID": "de.tagwerk.musik",
+      "Name": "Fokusmusik",
+      "Icon": "imgs/actions/musik-list",
+      "Tooltip": "Fokusmusik Wiedergabe/Pause; zeigt, was läuft",
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": true,
+      "States": [
+        {
+          "Image": "imgs/actions/musik",
+          "Title": "",
+          "TitleAlignment": "bottom",
+          "FontSize": "11",
+          "ShowTitle": true
+        }
+      ]
+    },
+    {
+      "UUID": "de.tagwerk.weiter",
+      "Name": "Nächster Titel",
+      "Icon": "imgs/actions/weiter-list",
+      "Tooltip": "Nächster Titel der Fokusmusik",
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": true,
+      "States": [
+        {
+          "Image": "imgs/actions/weiter",
+          "Title": "Weiter",
+          "TitleAlignment": "bottom",
+          "FontSize": "11",
+          "ShowTitle": true
+        }
+      ]
+    },
+    {
+      "UUID": "de.tagwerk.erfassen",
+      "Name": "Schnell erfassen",
+      "Icon": "imgs/actions/erfassen-list",
+      "Tooltip": "Fenster „Schnell erfassen“ öffnen",
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": true,
+      "States": [
+        {
+          "Image": "imgs/actions/erfassen",
+          "Title": "Erfassen",
+          "TitleAlignment": "bottom",
+          "FontSize": "11",
+          "ShowTitle": true
+        }
+      ]
+    },
+    {
+      "UUID": "de.tagwerk.fokus",
+      "Name": "Fokus öffnen",
+      "Icon": "imgs/actions/fokus-list",
+      "Tooltip": "Tagwerk im Fokus öffnen",
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": true,
+      "States": [
+        {
+          "Image": "imgs/actions/fokus",
+          "Title": "Fokus",
+          "TitleAlignment": "bottom",
+          "FontSize": "11",
+          "ShowTitle": true
+        }
+      ]
+    },
+    {
+      "UUID": "de.tagwerk.erledigt",
+      "Name": "Erledigt",
+      "Icon": "imgs/actions/erledigt-list",
+      "Tooltip": "Fokus-Aufgabe als erledigt abhaken",
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": true,
+      "States": [
+        {
+          "Image": "imgs/actions/erledigt",
+          "Title": "Erledigt",
+          "TitleAlignment": "bottom",
+          "FontSize": "11",
+          "ShowTitle": true
+        }
+      ]
+    },
+    {
+      "UUID": "de.tagwerk.naechste",
+      "Name": "Nächste Aufgabe",
+      "Icon": "imgs/actions/naechste-list",
+      "Tooltip": "Nächste Aufgabe von heute in den Fokus holen",
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": true,
+      "States": [
+        {
+          "Image": "imgs/actions/naechste",
+          "Title": "Nächste",
+          "TitleAlignment": "bottom",
+          "FontSize": "11",
+          "ShowTitle": true
+        }
+      ]
+    }
+  ]
+}

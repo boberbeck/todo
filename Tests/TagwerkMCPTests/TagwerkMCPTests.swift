@@ -333,6 +333,20 @@ final class MCPHTTPTests: XCTestCase {
         XCTAssertEqual(request.map { String(decoding: $0.body, as: UTF8.self) }, body)
     }
 
+    func testControlRoutes() {
+        let key = "geheim123456789012345"
+        XCTAssertEqual(ControlRoute.parse(HTTPRequest(method: "GET", path: "/tagwerk/\(key)/status"), token: key), .status)
+        XCTAssertEqual(ControlRoute.parse(HTTPRequest(method: "GET", path: "/tagwerk/\(key)/Timer"), token: key), .action("timer"))
+        XCTAssertEqual(ControlRoute.parse(HTTPRequest(method: "GET", path: "/tagwerk/\(key)/pause/"), token: key), .action("pause"))
+        XCTAssertNil(ControlRoute.parse(HTTPRequest(method: "GET", path: "/tagwerk/falsch/timer"), token: key), "falscher Schlüssel")
+        XCTAssertNil(ControlRoute.parse(HTTPRequest(method: "GET", path: "/tagwerk/\(key)/loeschen"), token: key), "unbekannte Aktion")
+        XCTAssertNil(ControlRoute.parse(HTTPRequest(method: "DELETE", path: "/tagwerk/\(key)/timer"), token: key))
+        XCTAssertNil(ControlRoute.parse(HTTPRequest(method: "GET", path: "/tagwerk//timer"), token: ""), "ohne Schlüssel nie")
+        XCTAssertEqual(ControlRoute.path(token: key, action: "musik"), "/tagwerk/\(key)/musik")
+        let response = ControlRoute.json(Data("{}".utf8))
+        XCTAssertEqual(response.headers["Access-Control-Allow-Origin"], "*")
+    }
+
     func testAnswersOnlyWithToken() throws {
         let (handler, store) = handler()
         let initialize = #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}"#

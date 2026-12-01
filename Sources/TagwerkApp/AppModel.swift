@@ -149,6 +149,9 @@ final class AppModel {
                 showsBugReport = true
             }
             remote.startIfEnabled()
+            if UserDefaults.standard.bool(forKey: Preferences.controlEnabledKey) {
+                control.start(model: self)
+            }
             if isPomodoroEnabled { PomodoroNotifier.requestPermission() }
             if let commit = Updater.takeJustInstalled() {
                 AppLog.info("Update", "Neu gestartet mit Stand \(commit)")
@@ -980,6 +983,105 @@ final class AppModel {
         return list.filter { event in
             !blocks.contains { $0.title == event.title && abs($0.start.timeIntervalSince(event.start)) < 60 }
         }
+    }
+
+    // MARK: Steuerung von außen (Stream Deck, Links)
+
+    let control = ControlServer()
+
+    /// Was die Tasten auf dem Stream Deck (oder Links) auslösen, mit Namen für die Einstellungen.
+    static let controlActions: [ControlAction] = [
+        ControlAction(key: "timer", label: "Timer starten oder stoppen"),
+        ControlAction(key: "stopp", label: "Timer stoppen"),
+        ControlAction(key: "pause", label: "Mittagspause starten oder beenden"),
+        ControlAction(key: "musik", label: "Fokusmusik Wiedergabe/Pause"),
+        ControlAction(key: "weiter", label: "Nächster Titel"),
+        ControlAction(key: "erfassen", label: "Schnell erfassen"),
+        ControlAction(key: "fokus", label: "Fokus öffnen"),
+        ControlAction(key: "erledigt", label: "Fokus-Aufgabe erledigt"),
+        ControlAction(key: "naechste", label: "Nächste Aufgabe in den Fokus"),
+        ControlAction(key: "pomodoro", label: "Pomodoro an oder aus"),
+    ]
+
+    func setControlEnabled(_ enabled: Bool) {
+        UserDefaults.standard.set(enabled, forKey: Preferences.controlEnabledKey)
+        if enabled { control.start(model: self) } else { control.stop() }
+    }
+
+    /// Führt eine Aktion aus und sagt kurz, was passiert ist (für die Rückmeldung auf der Taste).
+    func performControl(_ action: String) -> String? {
+        AppLog.info("Steuerung", "Taste: \(action)")
+        switch action {
+        case "timer":
+            toggleTimerForFocus()
+            return runningTask.map { "Läuft: \($0.title)" } ?? (runningBreak != nil ? "Mittagspause" : "Gestoppt")
+        case "stopp":
+            stopTimer()
+            return "Gestoppt"
+        case "pause":
+            if runningBreak == nil {
+                startBreak()
+                return "Mittagspause"
+            }
+            endBreak(resume: true)
+            return runningTask.map { "Weiter: \($0.title)" } ?? "Mittagspause beendet"
+        case "musik":
+            music.togglePlayPause()
+            return "Musik"
+        case "weiter":
+            music.nextTrack()
+            return "Nächster Titel"
+        case "erfassen":
+            NSApp.activate()
+            showQuickCapture()
+            return "Schnell erfassen"
+        case "fokus":
+            MainWindow.show()
+            selection = .focus
+            return focusTask?.title ?? "Fokus"
+        case "erledigt":
+            let title = focusTask?.title
+            completeFocused()
+            return title.map { "Erledigt: \($0)" } ?? "Nichts im Fokus"
+        case "naechste":
+            focusNextTask()
+            return focusTask?.title ?? "Keine weitere Aufgabe"
+        case "pomodoro":
+            setPomodoroEnabled(!isPomodoroEnabled)
+            return isPomodoroEnabled ? "Pomodoro an" : "Pomodoro aus"
+        default:
+            return nil
+        }
+    }
+
+    /// Stand für die Anzeige auf den Tasten.
+    func controlStatus() -> [String: Any] {
+        let current = Date()
+        var status: [String: Any] = [
+            "laeuft": runningEntry != nil,
+            "heute_sekunden": Int(trackedToday(now: current)),
+            "musik": music.state == .playing ? "spielt" : (music.state == .paused ? "pausiert" : "aus"),
+            "pomodoro_an": isPomodoroEnabled,
+        ]
+        if let task = runningTask {
+            status["aufgabe"] = task.title
+            status["sekunden"] = Int(tracked(taskID: task.id, now: current))
+        }
+        if let pause = runningBreak {
+            status["mittagspause_sekunden"] = Int(pause.duration(now: current))
+        }
+        if let pomodoro {
+            let phase: String
+            switch pomodoro.phase {
+            case .work: phase = "arbeit"
+            case .shortBreak, .longBreak: phase = "pause"
+            case .ready: phase = "bereit"
+            }
+            status["pomodoro"] = ["phase": phase, "rest_sekunden": Int(Pomodoro.remaining(pomodoro, settings: pomodoroSettings, now: current))]
+        }
+        if let focus = focusTask { status["fokus"] = focus.title }
+        if let title = music.trackTitle { status["titel"] = title }
+        return status
     }
 
     // MARK: Outlook (Microsoft 365)
@@ -2858,4 +2960,11 @@ enum IdleMonitor {
             .map { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0) }
             .min() ?? 0
     }
+}
+
+/// Eine Aktion für Stream Deck oder Links: Name in der Adresse und Beschreibung.
+struct ControlAction: Identifiable, Sendable {
+    let key: String
+    let label: String
+    var id: String { key }
 }

@@ -283,6 +283,24 @@ enum SnapshotMode {
             log("Ton \(SoundLibrary.label(id)): \(SoundLibrary.duration(of: id).map { String(format: "%.1f s", $0) } ?? "lädt nicht")")
         }
 
+        // Steuerung fürs Stream Deck: Zugang starten, sich selbst nach dem Stand fragen und eine Taste drücken
+        model.setControlEnabled(true)
+        try? await Task.sleep(for: .seconds(0.5))
+        for action in ["status", "musik"] {
+            guard let url = URL(string: model.control.url(for: action)) else { continue }
+            do {
+                let (data, response) = try await URLSession.shared.data(from: url)
+                log("Steuerung \(action): HTTP \((response as? HTTPURLResponse)?.statusCode ?? 0), \(String(decoding: data, as: UTF8.self).prefix(240))")
+            } catch {
+                log("Steuerung \(action): \(error)")
+            }
+        }
+        if let wrong = URL(string: "http://127.0.0.1:\(model.control.port)/tagwerk/falsch/timer") {
+            let status = ((try? await URLSession.shared.data(from: wrong))?.1 as? HTTPURLResponse)?.statusCode ?? 0
+            log("Steuerung mit falschem Schlüssel: HTTP \(status)")
+        }
+        model.setControlEnabled(false)
+
         // Einstellungen, jeder Tab einzeln
         openSettings()
         try? await Task.sleep(for: .seconds(1.5))
