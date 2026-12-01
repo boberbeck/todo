@@ -47,10 +47,11 @@ else
   echo "Akzentfarbe übersprungen (actool gibt es nur mit Xcode)."
 fi
 
-# Stream-Deck-Plugin: Tagwerk bietet es in den Einstellungen zum Installieren an (Doppelklick installiert es
-# in der Stream-Deck-App). Eine .streamDeckPlugin-Datei ist ein ZIP mit dem Plugin-Ordner.
+# Stream-Deck-Plugin: Tagwerk bietet es in den Einstellungen zum Installieren an. Den Plugin-Ordner packt
+# Tagwerk erst dann zu einer .streamDeckPlugin-Datei (ein ZIP), mit Schlüssel und Port für diesen Mac darin.
 if [ -d StreamDeck/de.tagwerk.sdPlugin ]; then
-  (cd StreamDeck && zip -qrX "../$APP/Contents/Resources/Tagwerk.streamDeckPlugin" de.tagwerk.sdPlugin -x '*.DS_Store')
+  ditto --norsrc --noextattr StreamDeck/de.tagwerk.sdPlugin "$APP/Contents/Resources/de.tagwerk.sdPlugin"
+  find "$APP/Contents/Resources/de.tagwerk.sdPlugin" -name '.DS_Store' -delete
 fi
 
 # Signieren. Mit einem eigenen Zertifikat „Tagwerk Lokal“ (siehe README) bleibt die Signatur

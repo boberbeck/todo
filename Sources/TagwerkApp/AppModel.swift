@@ -1001,6 +1001,11 @@ final class AppModel {
         ControlAction(key: "erledigt", label: "Fokus-Aufgabe erledigt"),
         ControlAction(key: "naechste", label: "Nächste Aufgabe in den Fokus"),
         ControlAction(key: "pomodoro", label: "Pomodoro an oder aus"),
+        ControlAction(key: "pomodoro-weiter", label: "Pomodoro: Pause überspringen oder weiter"),
+        ControlAction(key: "nachtragen", label: "Zeit nachtragen"),
+        ControlAction(key: "oeffnen", label: "Tagwerk öffnen"),
+        ControlAction(key: "planen", label: "Tag planen"),
+        ControlAction(key: "abschluss", label: "Tag abschließen"),
     ]
 
     func setControlEnabled(_ enabled: Bool) {
@@ -1009,9 +1014,48 @@ final class AppModel {
     }
 
     /// Führt eine Aktion aus und sagt kurz, was passiert ist (für die Rückmeldung auf der Taste).
-    func performControl(_ action: String) -> String? {
+    /// `nil`: unbekannte Aktion oder Aufgabe.
+    func performControl(_ action: String, argument: String? = nil) -> String? {
         AppLog.info("Steuerung", "Taste: \(action)")
         switch action {
+        case "starten":
+            // Bestimmte Aufgabe starten; läuft sie schon, wird sie gestoppt (eine Taste je Aufgabe)
+            guard let id = argument.flatMap(UUID.init(uuidString:)), let target = task(id) else { return nil }
+            if isRunning(id) {
+                stopTimer()
+                return "Gestoppt"
+            }
+            guard !target.isDone else { return "Schon erledigt" }
+            startTimer(id)
+            return "Läuft: \(target.title)"
+        case "pomodoro-weiter":
+            guard let current = pomodoro else { return isPomodoroEnabled ? "Kein Pomodoro" : "Pomodoro aus" }
+            switch current.phase {
+            case .shortBreak, .longBreak:
+                skipPomodoroBreak()
+                return "Pause übersprungen"
+            case .ready:
+                continuePomodoro()
+                return runningTask.map { "Weiter: \($0.title)" } ?? "Weiter"
+            case .work:
+                return "Runde läuft"
+            }
+        case "nachtragen":
+            MainWindow.show()
+            beginTimeEntry()
+            return "Zeit nachtragen"
+        case "oeffnen":
+            MainWindow.show()
+            selection = .today
+            return "Tagwerk"
+        case "planen":
+            MainWindow.show()
+            selection = .planning
+            return "Tag planen"
+        case "abschluss":
+            MainWindow.show()
+            selection = .close
+            return "Tag abschließen"
         case "timer":
             toggleTimerForFocus()
             return runningTask.map { "Läuft: \($0.title)" } ?? (runningBreak != nil ? "Mittagspause" : "Gestoppt")
@@ -1054,34 +1098,100 @@ final class AppModel {
         }
     }
 
-    /// Stand für die Anzeige auf den Tasten.
+    /// Stand für die Anzeige auf Tasten und Display (das Plugin fragt jede Sekunde).
     func controlStatus() -> [String: Any] {
         let current = Date()
         var status: [String: Any] = [
             "laeuft": runningEntry != nil,
             "heute_sekunden": Int(trackedToday(now: current)),
+            "heute_ziel_sekunden": dailyGoalMinutes * 60,
+            "offen_heute": todayTasks.filter { !$0.isDone && !$0.isStanding }.count,
+            "erledigt_heute": doneToday.count,
             "musik": music.state == .playing ? "spielt" : (music.state == .paused ? "pausiert" : "aus"),
+            "musik_quelle": music.source.label,
+            "musik_weiter": music.canSkip,
             "pomodoro_an": isPomodoroEnabled,
         ]
         if let task = runningTask {
             status["aufgabe"] = task.title
-            status["sekunden"] = Int(tracked(taskID: task.id, now: current))
+            status["aufgabe_id"] = task.id.uuidString
+            // Wie im Fokus: erfasste Zeit der Aufgabe samt Unteraufgaben
+            status["sekunden"] = Int(trackedIncludingSubtasks(taskID: task.id, now: current))
+            status["aufgabe_heute_sekunden"] = Int(trackedToday(taskID: task.id))
+            if let start = runningEntry?.start { status["eintrag_sekunden"] = Int(current.timeIntervalSince(start)) }
+            if let estimate = task.estimateMinutes { status["geplant_sekunden"] = estimate * 60 }
+            if let customer = customer(task.customerID) { status["kunde"] = customer.name }
         }
         if let pause = runningBreak {
             status["mittagspause_sekunden"] = Int(pause.duration(now: current))
         }
         if let pomodoro {
+            let settings = pomodoroSettings
             let phase: String
             switch pomodoro.phase {
             case .work: phase = "arbeit"
             case .shortBreak, .longBreak: phase = "pause"
             case .ready: phase = "bereit"
             }
-            status["pomodoro"] = ["phase": phase, "rest_sekunden": Int(Pomodoro.remaining(pomodoro, settings: pomodoroSettings, now: current))]
+            var info: [String: Any] = [
+                "phase": phase,
+                "lang": pomodoro.phase == .longBreak,
+                "rest_sekunden": Int(Pomodoro.remaining(pomodoro, settings: settings, now: current)),
+                "runde": pomodoro.round(settings: settings),
+                "runden": settings.roundsUntilLongBreak,
+            ]
+            if let length = Pomodoro.duration(of: pomodoro.phase, settings: settings) { info["dauer_sekunden"] = Int(length) }
+            status["pomodoro"] = info
         }
-        if let focus = focusTask { status["fokus"] = focus.title }
+        if let focus = focusTask {
+            status["fokus"] = focus.title
+            status["fokus_id"] = focus.id.uuidString
+        }
         if let title = music.trackTitle { status["titel"] = title }
+        if let event = nextControlEvent(now: current) { status["termin"] = event }
         return status
+    }
+
+    /// Nächster (oder laufender) Termin heute, für das Display.
+    private func nextControlEvent(now current: Date) -> [String: Any]? {
+        let upcoming = calendarEvents(on: today)
+            .filter { !$0.isAllDay && $0.end > current && !isShownAsTask($0) }
+            .sorted { $0.start < $1.start }
+        guard let event = upcoming.first else { return nil }
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm"
+        return [
+            "titel": event.showsTitle ? event.displayTitle : "Termin",
+            "beginn": formatter.string(from: event.start),
+            "ende": formatter.string(from: event.end),
+            "laeuft": event.start <= current,
+            "in_minuten": max(0, Int(event.start.timeIntervalSince(current) / 60)),
+        ]
+    }
+
+    /// Aufgaben zur Auswahl auf dem Stream Deck: läuft gerade, heute geplant, dann Standardaufgaben.
+    func controlTasks() -> [String: Any] {
+        var seen = Set<UUID>()
+        var items: [[String: Any]] = []
+        func add(_ task: TaskItem, kind: String) {
+            guard !task.isDone, seen.insert(task.id).inserted else { return }
+            var item: [String: Any] = [
+                "id": task.id.uuidString,
+                "titel": task.title,
+                "art": kind,
+                "laeuft": isRunning(task.id),
+                "heute_sekunden": Int(trackedToday(taskID: task.id)),
+            ]
+            if let parent = task.parentID.flatMap({ self.task($0) }) { item["ueber"] = parent.title }
+            if let customer = customer(task.customerID) { item["kunde"] = customer.name }
+            items.append(item)
+        }
+        if let running = runningTask { add(running, kind: "laeuft") }
+        for task in todayTasks where !task.isStanding { add(task, kind: "heute") }
+        for task in tasks.filter(\.isStanding).sorted(by: { $0.sortIndex < $1.sortIndex }) { add(task, kind: "standard") }
+        var result: [String: Any] = ["aufgaben": items]
+        if let focus = focusTask { result["fokus_id"] = focus.id.uuidString }
+        return result
     }
 
     // MARK: Outlook (Microsoft 365)

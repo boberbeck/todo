@@ -1,9 +1,9 @@
 {
   "UUID": "de.tagwerk",
   "Name": "Tagwerk",
-  "Version": "1.0.0.0",
+  "Version": "1.1.0.0",
   "Author": "Tagwerk",
-  "Description": "Tagwerk auf dem Stream Deck: Timer, Mittagspause, Pomodoro und Fokusmusik, mit laufender Zeit auf der Taste.",
+  "Description": "Tagwerk auf dem Stream Deck: Timer, Aufgaben, Pomodoro, Tagesziel, Termine und Fokusmusik, live auf den Tasten und dem Display der Drehregler.",
   "Icon": "imgs/plugin",
   "Category": "Tagwerk",
   "CategoryIcon": "imgs/category",
@@ -11,7 +11,7 @@
   "PropertyInspectorPath": "pi.html",
   "SDKVersion": 2,
   "Software": {
-    "MinimumVersion": "6.0"
+    "MinimumVersion": "6.1"
   },
   "OS": [
     {
@@ -24,7 +24,7 @@
       "UUID": "de.tagwerk.timer",
       "Name": "Timer",
       "Icon": "imgs/actions/timer-list",
-      "Tooltip": "Timer der Fokus-Aufgabe starten oder stoppen; zeigt die laufende Zeit",
+      "Tooltip": "Fokus-Aufgabe starten oder stoppen; zeigt Aufgabe und laufende Zeit",
       "Controllers": [
         "Keypad"
       ],
@@ -32,12 +32,33 @@
       "States": [
         {
           "Image": "imgs/actions/timer",
-          "Title": "",
           "TitleAlignment": "bottom",
           "FontSize": "11",
-          "ShowTitle": true
+          "ShowTitle": false,
+          "Title": ""
         }
-      ]
+      ],
+      "UserTitleEnabled": false
+    },
+    {
+      "UUID": "de.tagwerk.aufgabe",
+      "Name": "Aufgabe starten",
+      "Icon": "imgs/actions/aufgabe-list",
+      "Tooltip": "Eine bestimmte Aufgabe starten oder stoppen; zeigt ihre Zeit von heute",
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": true,
+      "States": [
+        {
+          "Image": "imgs/actions/aufgabe",
+          "TitleAlignment": "bottom",
+          "FontSize": "11",
+          "ShowTitle": false,
+          "Title": ""
+        }
+      ],
+      "UserTitleEnabled": false
     },
     {
       "UUID": "de.tagwerk.stopp",
@@ -51,10 +72,10 @@
       "States": [
         {
           "Image": "imgs/actions/stopp",
-          "Title": "Stopp",
           "TitleAlignment": "bottom",
           "FontSize": "11",
-          "ShowTitle": true
+          "ShowTitle": true,
+          "Title": "Stopp"
         }
       ]
     },
@@ -70,18 +91,19 @@
       "States": [
         {
           "Image": "imgs/actions/pause",
-          "Title": "",
           "TitleAlignment": "bottom",
           "FontSize": "11",
-          "ShowTitle": true
+          "ShowTitle": false,
+          "Title": ""
         }
-      ]
+      ],
+      "UserTitleEnabled": false
     },
     {
       "UUID": "de.tagwerk.pomodoro",
       "Name": "Pomodoro",
       "Icon": "imgs/actions/pomodoro-list",
-      "Tooltip": "Pomodoro an oder aus; zeigt die Restzeit der Runde",
+      "Tooltip": "Pomodoro an oder aus; zeigt die Restzeit der Runde als Ring",
       "Controllers": [
         "Keypad"
       ],
@@ -89,12 +111,72 @@
       "States": [
         {
           "Image": "imgs/actions/pomodoro",
-          "Title": "",
           "TitleAlignment": "bottom",
           "FontSize": "11",
-          "ShowTitle": true
+          "ShowTitle": false,
+          "Title": ""
+        }
+      ],
+      "UserTitleEnabled": false
+    },
+    {
+      "UUID": "de.tagwerk.pomodoro-weiter",
+      "Name": "Pomodoro weiter",
+      "Icon": "imgs/actions/pomodoro-weiter-list",
+      "Tooltip": "Pause überspringen oder nach der Pause weiter",
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": true,
+      "States": [
+        {
+          "Image": "imgs/actions/pomodoro-weiter",
+          "TitleAlignment": "bottom",
+          "FontSize": "11",
+          "ShowTitle": true,
+          "Title": "Weiter"
         }
       ]
+    },
+    {
+      "UUID": "de.tagwerk.heute",
+      "Name": "Heute",
+      "Icon": "imgs/actions/heute-list",
+      "Tooltip": "Erfasste Zeit heute gegen das Tagesziel; drücken öffnet Tagwerk",
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "imgs/actions/heute",
+          "TitleAlignment": "bottom",
+          "FontSize": "11",
+          "ShowTitle": false,
+          "Title": ""
+        }
+      ],
+      "UserTitleEnabled": false
+    },
+    {
+      "UUID": "de.tagwerk.termin",
+      "Name": "Nächster Termin",
+      "Icon": "imgs/actions/termin-list",
+      "Tooltip": "Nächster Termin von heute mit Countdown; drücken öffnet Tagwerk",
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "imgs/actions/termin",
+          "TitleAlignment": "bottom",
+          "FontSize": "11",
+          "ShowTitle": false,
+          "Title": ""
+        }
+      ],
+      "UserTitleEnabled": false
     },
     {
       "UUID": "de.tagwerk.musik",
@@ -108,12 +190,13 @@
       "States": [
         {
           "Image": "imgs/actions/musik",
-          "Title": "",
           "TitleAlignment": "bottom",
           "FontSize": "11",
-          "ShowTitle": true
+          "ShowTitle": false,
+          "Title": ""
         }
-      ]
+      ],
+      "UserTitleEnabled": false
     },
     {
       "UUID": "de.tagwerk.weiter",
@@ -127,10 +210,10 @@
       "States": [
         {
           "Image": "imgs/actions/weiter",
-          "Title": "Weiter",
           "TitleAlignment": "bottom",
           "FontSize": "11",
-          "ShowTitle": true
+          "ShowTitle": true,
+          "Title": "Weiter"
         }
       ]
     },
@@ -146,10 +229,29 @@
       "States": [
         {
           "Image": "imgs/actions/erfassen",
-          "Title": "Erfassen",
           "TitleAlignment": "bottom",
           "FontSize": "11",
-          "ShowTitle": true
+          "ShowTitle": true,
+          "Title": "Erfassen"
+        }
+      ]
+    },
+    {
+      "UUID": "de.tagwerk.nachtragen",
+      "Name": "Zeit nachtragen",
+      "Icon": "imgs/actions/nachtragen-list",
+      "Tooltip": "Zeit nachtragen öffnen (seit dem letzten Eintrag)",
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": true,
+      "States": [
+        {
+          "Image": "imgs/actions/nachtragen",
+          "TitleAlignment": "bottom",
+          "FontSize": "11",
+          "ShowTitle": true,
+          "Title": "Nachtragen"
         }
       ]
     },
@@ -165,10 +267,10 @@
       "States": [
         {
           "Image": "imgs/actions/fokus",
-          "Title": "Fokus",
           "TitleAlignment": "bottom",
           "FontSize": "11",
-          "ShowTitle": true
+          "ShowTitle": true,
+          "Title": "Fokus"
         }
       ]
     },
@@ -184,10 +286,10 @@
       "States": [
         {
           "Image": "imgs/actions/erledigt",
-          "Title": "Erledigt",
           "TitleAlignment": "bottom",
           "FontSize": "11",
-          "ShowTitle": true
+          "ShowTitle": true,
+          "Title": "Erledigt"
         }
       ]
     },
@@ -203,10 +305,162 @@
       "States": [
         {
           "Image": "imgs/actions/naechste",
-          "Title": "Nächste",
           "TitleAlignment": "bottom",
           "FontSize": "11",
-          "ShowTitle": true
+          "ShowTitle": true,
+          "Title": "Nächste"
+        }
+      ]
+    },
+    {
+      "UUID": "de.tagwerk.planen",
+      "Name": "Tag planen",
+      "Icon": "imgs/actions/planen-list",
+      "Tooltip": "Tagwerk mit „Tag planen“ öffnen",
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": true,
+      "States": [
+        {
+          "Image": "imgs/actions/planen",
+          "TitleAlignment": "bottom",
+          "FontSize": "11",
+          "ShowTitle": true,
+          "Title": "Planen"
+        }
+      ]
+    },
+    {
+      "UUID": "de.tagwerk.abschluss",
+      "Name": "Tag abschließen",
+      "Icon": "imgs/actions/abschluss-list",
+      "Tooltip": "Tagwerk mit „Tag abschließen“ öffnen",
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": true,
+      "States": [
+        {
+          "Image": "imgs/actions/abschluss",
+          "TitleAlignment": "bottom",
+          "FontSize": "11",
+          "ShowTitle": true,
+          "Title": "Abschluss"
+        }
+      ]
+    },
+    {
+      "UUID": "de.tagwerk.oeffnen",
+      "Name": "Tagwerk öffnen",
+      "Icon": "imgs/actions/oeffnen-list",
+      "Tooltip": "Tagwerk nach vorne holen",
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": true,
+      "States": [
+        {
+          "Image": "imgs/actions/oeffnen",
+          "TitleAlignment": "bottom",
+          "FontSize": "11",
+          "ShowTitle": true,
+          "Title": "Tagwerk"
+        }
+      ]
+    },
+    {
+      "UUID": "de.tagwerk.dial-fokus",
+      "Name": "Fokus",
+      "Icon": "imgs/actions/fokus-list",
+      "Tooltip": "Laufende Aufgabe und Zeit auf dem Display; drehen wählt eine andere Aufgabe",
+      "Controllers": [
+        "Encoder"
+      ],
+      "Encoder": {
+        "layout": "layouts/canvas.json",
+        "Icon": "imgs/actions/fokus",
+        "TriggerDescription": {
+          "Rotate": "Aufgabe wählen",
+          "Push": "Starten / Stoppen",
+          "Touch": "Fokus öffnen",
+          "LongTouch": "Zeit nachtragen"
+        }
+      },
+      "States": [
+        {
+          "Image": "imgs/actions/fokus"
+        }
+      ]
+    },
+    {
+      "UUID": "de.tagwerk.dial-pomodoro",
+      "Name": "Pomodoro",
+      "Icon": "imgs/actions/pomodoro-list",
+      "Tooltip": "Restzeit der Runde mit Balken; drücken für weiter",
+      "Controllers": [
+        "Encoder"
+      ],
+      "Encoder": {
+        "layout": "layouts/canvas.json",
+        "Icon": "imgs/actions/pomodoro",
+        "TriggerDescription": {
+          "Push": "Start / Weiter",
+          "Touch": "Fokus öffnen",
+          "LongTouch": "Pomodoro an/aus"
+        }
+      },
+      "States": [
+        {
+          "Image": "imgs/actions/pomodoro"
+        }
+      ]
+    },
+    {
+      "UUID": "de.tagwerk.dial-heute",
+      "Name": "Heute & Termin",
+      "Icon": "imgs/actions/heute-list",
+      "Tooltip": "Erfasste Zeit gegen das Tagesziel und der nächste Termin",
+      "Controllers": [
+        "Encoder"
+      ],
+      "Encoder": {
+        "layout": "layouts/canvas.json",
+        "Icon": "imgs/actions/heute",
+        "TriggerDescription": {
+          "Rotate": "Heute / Termin",
+          "Push": "Tagwerk öffnen",
+          "Touch": "Heute / Termin",
+          "LongTouch": "Tag abschließen"
+        }
+      },
+      "States": [
+        {
+          "Image": "imgs/actions/heute"
+        }
+      ]
+    },
+    {
+      "UUID": "de.tagwerk.dial-musik",
+      "Name": "Fokusmusik",
+      "Icon": "imgs/actions/musik-list",
+      "Tooltip": "Was gerade läuft; drücken spielt oder pausiert",
+      "Controllers": [
+        "Encoder"
+      ],
+      "Encoder": {
+        "layout": "layouts/canvas.json",
+        "Icon": "imgs/actions/musik",
+        "TriggerDescription": {
+          "Rotate": "Nächster Titel",
+          "Push": "Wiedergabe / Pause",
+          "Touch": "Wiedergabe / Pause",
+          "LongTouch": "Fokus öffnen"
+        }
+      },
+      "States": [
+        {
+          "Image": "imgs/actions/musik"
         }
       ]
     }

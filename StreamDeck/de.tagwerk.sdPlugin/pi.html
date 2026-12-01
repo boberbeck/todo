@@ -6,20 +6,48 @@
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; font-size: 12px; color: #d8d8d8; background: transparent; margin: 0; padding: 8px 12px; }
     label { display: block; margin: 10px 0 4px; color: #9a9a9a; }
-    input { width: 100%; box-sizing: border-box; background: #3d3d3d; border: 1px solid #555; border-radius: 4px; color: #e8e8e8; padding: 5px 6px; font-size: 12px; }
-    input:focus { outline: none; border-color: #f7a048; }
-    #state { margin-top: 10px; color: #9a9a9a; line-height: 1.4; }
+    input, select { width: 100%; box-sizing: border-box; background: #3d3d3d; border: 1px solid #555; border-radius: 4px; color: #e8e8e8; padding: 5px 6px; font-size: 12px; }
+    input:focus, select:focus { outline: none; border-color: #f7a048; }
+    button { margin-top: 6px; background: #3d3d3d; border: 1px solid #555; border-radius: 4px; color: #e8e8e8; padding: 4px 10px; font-size: 12px; }
+    #state { margin-top: 4px; color: #9a9a9a; line-height: 1.4; }
     .ok { color: #7cc47f !important; }
-    .hint { margin-top: 10px; color: #7a7a7a; line-height: 1.4; }
+    .hint { margin-top: 10px; color: #8a8a8a; line-height: 1.45; }
+    .hint b { color: #c8c8c8; font-weight: 600; }
+    details { margin-top: 12px; color: #9a9a9a; }
+    summary { cursor: pointer; }
+    .hidden { display: none; }
   </style>
+  <script src="config.js"></script>
   <script src="pi.js"></script>
 </head>
 <body>
-  <label for="key">Schlüssel aus Tagwerk</label>
-  <input id="key" type="password" placeholder="Einstellungen › Allgemein › Stream Deck" oninput="save()">
-  <label for="port">Port</label>
-  <input id="port" type="number" min="1024" max="65535" placeholder="8766" oninput="save()">
+  <div id="task-section" class="hidden">
+    <label for="task">Aufgabe</label>
+    <select id="task" onchange="saveTask()"><option value="">Lädt …</option></select>
+    <button onclick="loadTasks()">Liste neu laden</button>
+    <div class="hint">Drücken startet die Aufgabe (der laufende Timer wechselt), noch einmal drücken stoppt sie. Gut für Standardaufgaben wie „Organisatorisches“.</div>
+  </div>
+
+  <div id="time-section" class="hidden">
+    <label for="zeit">Zeit anzeigen</label>
+    <select id="zeit" onchange="saveTime()">
+      <option value="">Ganze Aufgabe (wie im Fokus)</option>
+      <option value="eintrag">Seit dem Start</option>
+      <option value="heute">Heute an dieser Aufgabe</option>
+    </select>
+  </div>
+
+  <div id="help" class="hint"></div>
+
+  <label>Verbindung</label>
   <div id="state">Prüft …</div>
-  <div class="hint">Gilt für alle Tagwerk-Tasten. In Tagwerk muss „Steuerung über Stream Deck und Links“ eingeschaltet sein.</div>
+  <details id="manual">
+    <summary>Anderen Schlüssel eintragen</summary>
+    <label for="key">Schlüssel aus Tagwerk</label>
+    <input id="key" type="password" placeholder="Einstellungen › Allgemein › Stream Deck" oninput="saveConnection()">
+    <label for="port">Port</label>
+    <input id="port" type="number" min="1024" max="65535" placeholder="8766" oninput="saveConnection()">
+    <div class="hint">Nur nötig, wenn das Plugin nicht über Tagwerk installiert wurde. Leer lassen: Schlüssel aus Tagwerk.</div>
+  </details>
 </body>
 </html>

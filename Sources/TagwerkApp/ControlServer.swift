@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 import Observation
 import TagwerkCore
-import TagwerkMCP
+@preconcurrency import TagwerkMCP
 
 /// Steuerung von außen, z. B. vom Stream Deck: ein kleiner Zugang nur auf 127.0.0.1 mit eigenem Schlüssel.
 /// Tasten lösen Aktionen aus, ohne dass Tagwerk nach vorne kommt; das Plugin liest den Stand für die Anzeige.
@@ -49,6 +49,7 @@ final class ControlServer {
         isRunning = true
         status = "Läuft auf 127.0.0.1:\(port)"
         AppLog.info("Steuerung", "Läuft auf Port \(port)")
+        StreamDeckPlugin.syncInstalledConfig(token: token, port: port)
         Thread.detachNewThread {
             listener.serveUntilStopped()
         }
@@ -96,8 +97,11 @@ final class ControlHandler: HTTPResponding {
                 switch route {
                 case .status:
                     object = model.controlStatus()
-                case .action(let name):
-                    object = ["ok": true, "meldung": model.performControl(name) ?? ""]
+                case .tasks:
+                    object = model.controlTasks()
+                case .action(let name, let argument):
+                    let message = model.performControl(name, argument: argument)
+                    object = ["ok": message != nil, "meldung": message ?? "Unbekannt"]
                 }
                 return try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
             }

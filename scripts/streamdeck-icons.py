@@ -64,6 +64,41 @@ def glyph(name, d, c, r, color):
         d.ellipse([cx - r * 0.9, cy - r * 0.65, cx + r * 0.9, cy + r * 0.95], fill=color)
         leaf = (120, 190, 110, 255)
         d.polygon([(cx, cy - r * 0.55), (cx - r * 0.45, cy - r * 0.95), (cx, cy - r * 0.75), (cx + r * 0.45, cy - r * 0.95)], fill=leaf)
+    elif name == "aufgabe":  # Kreis mit Start-Dreieck: eine bestimmte Aufgabe starten
+        d.ellipse([cx - r, cy - r, cx + r, cy + r], outline=color, width=w)
+        d.polygon([(cx - r * 0.3, cy - r * 0.5), (cx + r * 0.55, cy), (cx - r * 0.3, cy + r * 0.5)], fill=color)
+    elif name == "heute":  # Fortschrittsring
+        d.ellipse([cx - r, cy - r, cx + r, cy + r], outline=(90, 84, 78, 255), width=w)
+        d.arc([cx - r, cy - r, cx + r, cy + r], start=-90, end=170, fill=color, width=w)
+        d.line([cx, cy - r * 0.45, cx, cy + r * 0.05], fill=color, width=w)
+        d.line([cx, cy + r * 0.05, cx + r * 0.35, cy + r * 0.3], fill=color, width=w)
+    elif name == "termin":  # Kalenderblatt
+        d.rounded_rectangle([cx - r * 0.9, cy - r * 0.7, cx + r * 0.9, cy + r * 0.9], radius=r * 0.18, outline=color, width=w)
+        d.rectangle([cx - r * 0.9, cy - r * 0.7, cx + r * 0.9, cy - r * 0.3], fill=color)
+        for dx in (-0.45, 0.45):
+            d.line([cx + r * dx, cy - r * 1.0, cx + r * dx, cy - r * 0.55], fill=color, width=w)
+        for row in (0.05, 0.5):
+            for col in (-0.45, 0.0, 0.45):
+                d.ellipse([cx + r * col - r * 0.1, cy + r * row - r * 0.1, cx + r * col + r * 0.1, cy + r * row + r * 0.1], fill=color)
+    elif name == "pomodoro-weiter":  # Doppelpfeil vorwärts
+        for dx in (-0.8, 0.0):
+            d.line([(cx + r * dx, cy - r * 0.6), (cx + r * (dx + 0.6), cy), (cx + r * dx, cy + r * 0.6)], fill=color, width=int(w * 1.2), joint="curve")
+    elif name == "nachtragen":  # Uhr mit Plus
+        d.ellipse([cx - r * 0.9, cy - r * 0.9, cx + r * 0.7, cy + r * 0.7], outline=color, width=w)
+        d.line([cx - r * 0.1, cy - r * 0.1, cx - r * 0.1, cy - r * 0.55], fill=color, width=w)
+        d.line([cx - r * 0.1, cy - r * 0.1, cx + r * 0.2, cy + r * 0.1], fill=color, width=w)
+        d.ellipse([cx + r * 0.25, cy + r * 0.25, cx + r * 1.05, cy + r * 1.05], fill=BG)
+        d.line([cx + r * 0.4, cy + r * 0.65, cx + r * 0.9, cy + r * 0.65], fill=color, width=w)
+        d.line([cx + r * 0.65, cy + r * 0.4, cx + r * 0.65, cy + r * 0.9], fill=color, width=w)
+    elif name == "planen":  # Liste mit Kästchen
+        for i, dy in enumerate((-0.6, 0.0, 0.6)):
+            d.rounded_rectangle([cx - r * 0.9, cy + r * dy - r * 0.2, cx - r * 0.5, cy + r * dy + r * 0.2], radius=r * 0.06, outline=color, width=max(1, w // 2 + 1))
+            d.line([cx - r * 0.3, cy + r * dy, cx + r * 0.9, cy + r * dy], fill=color, width=w)
+    elif name == "abschluss":  # Kreis mit Haken
+        d.ellipse([cx - r, cy - r, cx + r, cy + r], outline=color, width=w)
+        d.line([(cx - r * 0.45, cy), (cx - r * 0.1, cy + r * 0.35), (cx + r * 0.5, cy - r * 0.35)], fill=color, width=w, joint="curve")
+    elif name == "oeffnen":
+        glyph("tagwerk", d, (cx, cy - r * 0.1), r * 0.85, color)
     elif name == "tagwerk":  # Sonne über dem Horizont, wie in der App
         d.pieslice([cx - r * 0.75, cy - r * 0.55, cx + r * 0.75, cy + r * 0.95], start=180, end=360, fill=color)
         for i in range(5):
@@ -74,7 +109,8 @@ def glyph(name, d, c, r, color):
         d.line([cx - r * 1.1, cy + r * 0.25, cx + r * 1.1, cy + r * 0.25], fill=LIGHT, width=w)
 
 
-ACTIONS = ["timer", "stopp", "pause", "musik", "weiter", "erfassen", "fokus", "erledigt", "naechste", "pomodoro"]
+ACTIONS = ["timer", "stopp", "pause", "musik", "weiter", "erfassen", "fokus", "erledigt", "naechste", "pomodoro",
+           "aufgabe", "heute", "termin", "pomodoro-weiter", "nachtragen", "planen", "abschluss", "oeffnen"]
 
 
 def key_image(name, size, path):

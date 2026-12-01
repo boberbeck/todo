@@ -1714,8 +1714,8 @@ struct StreamDeckSection: View {
                 }
             }
             HStack {
-                Button("Stream-Deck-Plugin installieren") { installPlugin() }
-                    .help("Installiert das Tagwerk-Plugin in der Stream-Deck-App und schaltet die Steuerung ein")
+                Button(StreamDeckPlugin.isInstalled ? "Stream-Deck-Plugin neu installieren" : "Stream-Deck-Plugin installieren") { installPlugin() }
+                    .help("Installiert das Tagwerk-Plugin mit Schlüssel in der Stream-Deck-App und schaltet die Steuerung ein")
                 CopyTextButton(title: "Schlüssel", value: control.token)
                 Spacer()
             }
@@ -1737,7 +1737,7 @@ struct StreamDeckSection: View {
         } header: {
             Text("Stream Deck")
         } footer: {
-            SettingsFootnote("Mit Plugin: in der Stream-Deck-App die Tagwerk-Aktionen auf Tasten ziehen und einmal den Schlüssel eintragen. Timer, Mittagspause, Pomodoro und Musik zeigen den Stand live auf der Taste. Ohne Plugin: Aktion „Website“, Adresse von hier einfügen und „GET-Anfrage im Hintergrund“ wählen. Die Medientasten F7–F9 steuern die Fokusmusik ohnehin.")
+            SettingsFootnote("Mit Plugin: in der Stream-Deck-App die Tagwerk-Aktionen auf Tasten oder (beim Stream Deck +) auf die Drehregler ziehen; der Schlüssel steckt schon im Plugin. Timer, Aufgabe, Pomodoro, Heute und Musik zeigen den Stand live, die Drehregler auch auf dem Display. Ohne Plugin: Aktion „Website“, Adresse von hier einfügen und „GET-Anfrage im Hintergrund“ wählen. Die Medientasten F7–F9 steuern die Fokusmusik ohnehin.")
         }
     }
 
@@ -1746,26 +1746,22 @@ struct StreamDeckSection: View {
             enabled = true
             model.setControlEnabled(true)
         }
-        guard let bundled = Bundle.main.url(forResource: "Tagwerk", withExtension: "streamDeckPlugin") else {
-            message = "Das Plugin liegt nicht in dieser Fassung von Tagwerk (selbst gebaut ohne scripts/make-app.sh?)."
-            return
-        }
-        // Eine Kopie öffnen: die Stream-Deck-App übernimmt sie und fragt nach
-        let copy = FileManager.default.temporaryDirectory.appendingPathComponent("Tagwerk.streamDeckPlugin")
-        try? FileManager.default.removeItem(at: copy)
+        let control = model.control
+        let package: URL
         do {
-            try FileManager.default.copyItem(at: bundled, to: copy)
+            // Mit Schlüssel und Port dieses Macs: in der Stream-Deck-App ist nichts mehr einzutragen
+            package = try StreamDeckPlugin.makePackage(token: control.token, port: control.port)
         } catch {
-            message = "Plugin nicht kopiert: \(error.localizedDescription)"
+            message = "\(error)"
             return
         }
-        if NSWorkspace.shared.urlForApplication(toOpen: copy) == nil {
+        if NSWorkspace.shared.urlForApplication(toOpen: package) == nil {
             message = "Die Stream-Deck-App ist nicht installiert (elgato.com/downloads)."
             return
         }
-        NSWorkspace.shared.open(copy)
-        message = "Stream Deck öffnet sich und installiert das Plugin. Danach in einer Tagwerk-Aktion einmal den Schlüssel eintragen (oben kopieren)."
-        AppLog.info("Steuerung", "Stream-Deck-Plugin zum Installieren geöffnet")
+        NSWorkspace.shared.open(package)
+        message = "Stream Deck öffnet sich und installiert das Plugin, mit Schlüssel. Danach die Tagwerk-Aktionen auf Tasten oder Drehregler ziehen, fertig."
+        AppLog.info("Steuerung", "Stream-Deck-Plugin mit Schlüssel zum Installieren geöffnet")
     }
 }
 

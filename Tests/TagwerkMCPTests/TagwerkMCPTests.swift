@@ -343,6 +343,19 @@ final class MCPHTTPTests: XCTestCase {
         XCTAssertNil(ControlRoute.parse(HTTPRequest(method: "DELETE", path: "/tagwerk/\(key)/timer"), token: key))
         XCTAssertNil(ControlRoute.parse(HTTPRequest(method: "GET", path: "/tagwerk//timer"), token: ""), "ohne Schlüssel nie")
         XCTAssertEqual(ControlRoute.path(token: key, action: "musik"), "/tagwerk/\(key)/musik")
+        // Aufgabenliste, neue Aktionen und Aktionen mit Argument
+        XCTAssertEqual(ControlRoute.parse(HTTPRequest(method: "GET", path: "/tagwerk/\(key)/aufgaben"), token: key), .tasks)
+        XCTAssertEqual(ControlRoute.parse(HTTPRequest(method: "GET", path: "/tagwerk/\(key)/pomodoro-weiter"), token: key), .action("pomodoro-weiter"))
+        XCTAssertEqual(ControlRoute.parse(HTTPRequest(method: "GET", path: "/tagwerk/\(key)/status?t=1"), token: key), .status, "Zusatz nach ? stört nicht")
+        let id = "6F9619FF-8B86-D011-B42D-00C04FC964FF"
+        XCTAssertEqual(ControlRoute.parse(HTTPRequest(method: "GET", path: "/tagwerk/\(key)/starten/\(id)"), token: key), .action("starten", argument: id))
+        XCTAssertNil(ControlRoute.parse(HTTPRequest(method: "GET", path: "/tagwerk/\(key)/starten"), token: key), "starten braucht eine Aufgabe")
+        XCTAssertNil(ControlRoute.parse(HTTPRequest(method: "GET", path: "/tagwerk/\(key)/timer/x"), token: key), "timer nimmt kein Argument")
+        XCTAssertNil(ControlRoute.parse(HTTPRequest(method: "GET", path: "/tagwerk/falsch/starten/\(id)"), token: key))
+        XCTAssertEqual(ControlRoute.path(token: key, action: "starten", argument: id), "/tagwerk/\(key)/starten/\(id)")
+        XCTAssertEqual(ControlRoute.path(token: key, action: "starten", argument: "a b/c"), "/tagwerk/\(key)/starten/a%20b%2Fc")
+        let config = ControlRoute.pluginConfigScript(token: key, port: 8766)
+        XCTAssertTrue(config.contains(#"var TAGWERK_CONFIG = {"key":"\#(key)","port":8766};"#), config)
         let response = ControlRoute.json(Data("{}".utf8))
         XCTAssertEqual(response.headers["Access-Control-Allow-Origin"], "*")
     }

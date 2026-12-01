@@ -286,14 +286,35 @@ enum SnapshotMode {
         // Steuerung fürs Stream Deck: Zugang starten, sich selbst nach dem Stand fragen und eine Taste drücken
         model.setControlEnabled(true)
         try? await Task.sleep(for: .seconds(0.5))
-        for action in ["status", "musik"] {
+        var controlPaths = ["status", "musik", "aufgaben"]
+        if let standing = model.tasks.first(where: \.isStanding) {
+            controlPaths.append("starten/\(standing.id.uuidString)")
+            controlPaths.append("status")
+            controlPaths.append("stopp")
+        }
+        for action in controlPaths {
             guard let url = URL(string: model.control.url(for: action)) else { continue }
             do {
                 let (data, response) = try await URLSession.shared.data(from: url)
-                log("Steuerung \(action): HTTP \((response as? HTTPURLResponse)?.statusCode ?? 0), \(String(decoding: data, as: UTF8.self).prefix(240))")
+                log("Steuerung \(action.prefix(12)): HTTP \((response as? HTTPURLResponse)?.statusCode ?? 0), \(String(decoding: data, as: UTF8.self).prefix(400))")
             } catch {
-                log("Steuerung \(action): \(error)")
+                log("Steuerung \(action.prefix(12)): \(error)")
             }
+        }
+        // Plugin mit eingebautem Schlüssel packen und hineinsehen
+        do {
+            let package = try StreamDeckPlugin.makePackage(token: "probe-schluessel-123456", port: model.control.port)
+            let unzip = Process()
+            unzip.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
+            unzip.arguments = ["-p", package.path, "de.tagwerk.sdPlugin/config.js"]
+            let pipe = Pipe()
+            unzip.standardOutput = pipe
+            try unzip.run()
+            unzip.waitUntilExit()
+            let config = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            log("Stream-Deck-Paket: \(config.contains("probe-schluessel-123456") ? "Schlüssel drin" : "OHNE Schlüssel"), \((try? FileManager.default.attributesOfItem(atPath: package.path)[.size]) ?? 0) Bytes")
+        } catch {
+            log("Stream-Deck-Paket: \(error)")
         }
         if let wrong = URL(string: "http://127.0.0.1:\(model.control.port)/tagwerk/falsch/timer") {
             let status = ((try? await URLSession.shared.data(from: wrong))?.1 as? HTTPURLResponse)?.statusCode ?? 0
