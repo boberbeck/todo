@@ -171,10 +171,16 @@ final class AppModel {
         let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Tagwerk", isDirectory: true)
         let url = folder.appendingPathComponent("tagwerk.sqlite")
+        // Termine aus der Kalender-App oder (wenn eingerichtet) aus Outlook
+        let calendar = SourceSwitchingCalendar(
+            apple: EventKitCalendar(),
+            outlook: OutlookCalendar(account: .shared),
+            account: .shared
+        )
         do {
-            return AppModel(store: try SQLiteStore(url: url), calendar: EventKitCalendar())
+            return AppModel(store: try SQLiteStore(url: url), calendar: calendar)
         } catch {
-            let model = AppModel(store: InMemoryStore(), calendar: EventKitCalendar())
+            let model = AppModel(store: InMemoryStore(), calendar: calendar)
             model.lastError = "Die Datenbank konnte nicht geöffnet werden. Änderungen werden nicht gespeichert.\n\(error)"
             return model
         }
@@ -962,7 +968,99 @@ final class AppModel {
     func refreshEvents() {
         calendarAccess = calendarProvider.access
         eventCache = [:]
-        events = calendarProvider.events(on: today, modes: calendarModes)
+        events = withoutOwnBlocks(calendarProvider.events(on: today, modes: calendarModes))
+    }
+
+    /// Termine aus Outlook enthalten auch Tagwerks eigene Zeitblöcke (über die Kalender-App geschrieben):
+    /// gleicher Titel und Beginn wie eine eingeplante Aufgabe → nicht noch einmal als Termin zeigen.
+    private func withoutOwnBlocks(_ list: [CalendarEvent]) -> [CalendarEvent] {
+        guard usesOutlookCalendar else { return list }
+        let blocks = tasks.compactMap { task in task.scheduledStart.map { (title: task.title, start: $0) } }
+        guard !blocks.isEmpty else { return list }
+        return list.filter { event in
+            !blocks.contains { $0.title == event.title && abs($0.start.timeIntervalSince(event.start)) < 60 }
+        }
+    }
+
+    // MARK: Outlook (Microsoft 365)
+
+    let microsoft = MicrosoftAccount.shared
+    private(set) var outlookMailStatus: String?
+    @ObservationIgnored private var lastMailImport: Date?
+
+    /// Termine kommen gerade aus Outlook (gewählt und angemeldet)?
+    var usesOutlookCalendar: Bool {
+        _ = settingsVersion
+        return (calendarProvider as? SourceSwitchingCalendar)?.usesOutlook ?? false
+    }
+
+    /// „apple“ oder „outlook“
+    var calendarSource: String {
+        _ = settingsVersion
+        return UserDefaults.standard.string(forKey: Preferences.calendarSourceKey) ?? "apple"
+    }
+
+    func setCalendarSource(_ source: String) {
+        UserDefaults.standard.set(source, forKey: Preferences.calendarSourceKey)
+        (calendarProvider as? SourceSwitchingCalendar)?.outlook.reset()
+        AppLog.info("Kalender", "Quelle: \(source)")
+        settingsChanged()
+    }
+
+    /// Letzter Fehler beim Laden des Outlook-Kalenders
+    var outlookCalendarError: String? {
+        (calendarProvider as? SourceSwitchingCalendar)?.outlook.lastError
+    }
+
+    var importsOutlookMails: Bool {
+        _ = settingsVersion
+        return microsoft.isConnected && (UserDefaults.standard.object(forKey: Preferences.outlookMailImportKey) as? Bool ?? true)
+    }
+
+    /// Nach dem An- oder Abmelden: Kalender neu laden, gleich nach Mails schauen.
+    func outlookConnectionChanged() {
+        (calendarProvider as? SourceSwitchingCalendar)?.outlook.reset()
+        settingsChanged()
+        if importsOutlookMails { Task { await importOutlookMails() } }
+    }
+
+    /// Markierte Mails („Zur Nachverfolgung“) aus Outlook als Aufgaben in den Eingang, jede nur einmal.
+    func importOutlookMails() async {
+        guard microsoft.isConnected else {
+            outlookMailStatus = "Nicht bei Microsoft angemeldet."
+            return
+        }
+        lastMailImport = Date()
+        do {
+            let data = try await microsoft.get { MicrosoftGraph.flaggedMailRequest(token: $0) }
+            let messages = try MicrosoftGraph.parseMessages(data)
+            var imported = Set(UserDefaults.standard.stringArray(forKey: Preferences.outlookImportedMailsKey) ?? [])
+            let fresh = MailImport.newTasks(from: messages, existing: tasks, alreadyImported: imported, now: Date())
+            for task in fresh {
+                persist(task)
+                if let id = task.externalID { imported.insert(id) }
+            }
+            UserDefaults.standard.set(Array(imported.prefix(2000)), forKey: Preferences.outlookImportedMailsKey)
+            let time = Date().formatted(date: .omitted, time: .shortened)
+            outlookMailStatus = fresh.isEmpty
+                ? "\(time): keine neuen markierten Mails (\(messages.count) markiert)."
+                : "\(time): \(fresh.count) neue Mail(s) im Eingang."
+            if !fresh.isEmpty {
+                inboxMessage = fresh.count == 1 ? "„\(fresh[0].title)“ aus Outlook liegt im Eingang." : "\(fresh.count) Mails aus Outlook liegen im Eingang."
+            }
+            AppLog.info("Outlook", "Markierte Mails: \(messages.count), neu im Eingang: \(fresh.count)")
+        } catch {
+            outlookMailStatus = "Abruf fehlgeschlagen: \(MicrosoftAccount.describe(error))"
+            AppLog.warning("Outlook", "Mail-Abruf fehlgeschlagen: \(MicrosoftAccount.describe(error))")
+        }
+    }
+
+    /// Alle 15 Minuten, wenn eingeschaltet.
+    private func importOutlookMailsIfDue() {
+        guard importsOutlookMails, SnapshotMode.directory == nil else { return }
+        if let lastMailImport, Date().timeIntervalSince(lastMailImport) < 15 * 60 { return }
+        lastMailImport = Date()
+        Task { await importOutlookMails() }
     }
 
     @ObservationIgnored private var eventCache: [LocalDate: [CalendarEvent]] = [:]
@@ -971,7 +1069,7 @@ final class AppModel {
     func calendarEvents(on day: LocalDate) -> [CalendarEvent] {
         if day == today { return events }
         if let cached = eventCache[day] { return cached }
-        let loaded = calendarProvider.events(on: day, modes: calendarModes)
+        let loaded = withoutOwnBlocks(calendarProvider.events(on: day, modes: calendarModes))
         eventCache[day] = loaded
         return loaded
     }
@@ -2638,6 +2736,7 @@ final class AppModel {
         reloadIfChangedElsewhere()
         checkPomodoro()
         if tickCount % 600 == 0 { updater.checkIfDue() }
+        if tickCount % 60 == 30 { importOutlookMailsIfDue() }
         if tickCount % 30 == 0, updater.pendingAutoInstall {
             updater.installIfPending(goodMoment: isGoodMomentForUpdate)
         }

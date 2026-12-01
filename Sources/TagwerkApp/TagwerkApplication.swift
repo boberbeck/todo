@@ -199,6 +199,15 @@ enum Preferences {
     static let calendarHourHeightKey = "calendarHourHeight"
     /// Ordner, in dem neue Kundenordner für Claude Code entstehen (leer = ~/Kunden)
     static let customerFoldersBaseKey = "customerFoldersBase"
+    /// Outlook (Microsoft 365): Schalter, App-Registrierung, angemeldetes Konto, Mail-Import, übernommene Mails
+    static let outlookEnabledKey = "outlookEnabled"
+    static let outlookTenantKey = "outlookTenant"
+    static let outlookClientIDKey = "outlookClientID"
+    static let outlookAccountNameKey = "outlookAccountName"
+    static let outlookMailImportKey = "outlookMailImport"
+    static let outlookImportedMailsKey = "outlookImportedMails"
+    /// Termine aus „apple“ (Kalender-App) oder „outlook“
+    static let calendarSourceKey = "calendarSource"
     /// Kalender für Zeitblöcke (Kennung aus EventKit); leer = eigener Kalender „Tagwerk“
     static let blockCalendarIDKey = "timeBlockCalendarID"
     /// Höhe des Notizfelds im Aufgabenfenster

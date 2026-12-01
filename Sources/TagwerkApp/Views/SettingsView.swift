@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 /// Einstellungen in Tabs, wie bei Mac-Apps üblich.
 struct SettingsView: View {
     enum Tab: String, CaseIterable {
-        case general, focus, calendar, manageEngine, claude, data
+        case general, focus, calendar, manageEngine, outlook, claude, data
     }
 
     static let tabKey = "settingsTab"
@@ -26,6 +26,9 @@ struct SettingsView: View {
             ManageEngineSettings()
                 .tabItem { Label("ManageEngine", systemImage: "ticket") }
                 .tag(Tab.manageEngine.rawValue)
+            OutlookSettings()
+                .tabItem { Label("Outlook", systemImage: "envelope") }
+                .tag(Tab.outlook.rawValue)
             ClaudeSettings()
                 .tabItem { Label("Claude", systemImage: "sparkles") }
                 .tag(Tab.claude.rawValue)
@@ -477,6 +480,30 @@ struct CalendarSettings: View {
 
     var body: some View {
         Form {
+            // Woher die Termine kommen: Kalender-App oder Outlook (Microsoft 365, Einstellungen › Outlook)
+            Section {
+                Picker("Termine aus", selection: Binding(
+                    get: { model.calendarSource },
+                    set: { model.setCalendarSource($0) }
+                )) {
+                    Text("Apple Kalender").tag("apple")
+                    Text("Outlook (Microsoft 365)").tag("outlook")
+                }
+                if model.calendarSource == "outlook", !model.microsoft.isConnected {
+                    Text("Outlook ist nicht verbunden; bis dahin kommen die Termine aus der Kalender-App. Anmelden unter Einstellungen › Outlook.")
+                        .font(.caption)
+                        .foregroundStyle(Theme.warning)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else if model.calendarSource == "outlook", let error = model.outlookCalendarError {
+                    Text("Outlook-Kalender: \(error)")
+                        .font(.caption)
+                        .foregroundStyle(Theme.warning)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                }
+            } header: {
+                Text("Quelle")
+            }
             switch model.calendarAccess {
             case .granted:
                 Section {
@@ -550,6 +577,126 @@ struct CalendarSettings: View {
             model.settingsChanged()
             if writeBlocks { model.resyncBlocks() }
         }
+    }
+}
+
+// MARK: Outlook
+
+/// Verbindung zu Microsoft 365: markierte Mails als Aufgaben, Termine aus Outlook. Ab Werk aus.
+struct OutlookSettings: View {
+    @Environment(AppModel.self) private var model
+    @AppStorage(Preferences.outlookEnabledKey) private var enabled = false
+    @AppStorage(Preferences.outlookTenantKey) private var tenant = ""
+    @AppStorage(Preferences.outlookClientIDKey) private var clientID = ""
+    @AppStorage(Preferences.outlookMailImportKey) private var mailImport = true
+
+    var body: some View {
+        let account = model.microsoft
+        Form {
+            Section {
+                Toggle("Outlook-Verbindung", isOn: $enabled)
+                if enabled {
+                    TextField("Verzeichnis-ID (Tenant)", text: $tenant, prompt: Text("z. B. firma.onmicrosoft.com oder die ID"))
+                    TextField("Anwendungs-ID (Client-ID)", text: $clientID, prompt: Text("von der IT"))
+                    LabeledContent("Anmeldung") {
+                        HStack(spacing: 8) {
+                            if account.isConnected {
+                                Label(account.accountName ?? "Angemeldet", systemImage: "checkmark.circle.fill")
+                                    .foregroundStyle(Theme.done)
+                                    .lineLimit(1)
+                                Button("Abmelden") {
+                                    account.signOut()
+                                    model.outlookConnectionChanged()
+                                }
+                            } else {
+                                Button(account.isSigningIn ? "Meldet an …" : "Bei Microsoft anmelden") {
+                                    Task {
+                                        await account.signIn()
+                                        model.outlookConnectionChanged()
+                                    }
+                                }
+                                .disabled(account.isSigningIn || !account.config.isComplete)
+                            }
+                        }
+                    }
+                    if let status = account.status {
+                        Text(status)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            } header: {
+                Text("Microsoft 365")
+            } footer: {
+                SettingsFootnote("Nur lesend: Profil, Mails ohne Inhalt (Betreff, Absender, Markierung) und Termine ohne Inhalt. Die Anmeldung läuft im Browserfenster von Microsoft, der Schlüssel liegt im Schlüsselbund. Verzeichnis-ID und Anwendungs-ID bekommst du von der IT, die Tagwerk einmal registriert.")
+            }
+
+            if enabled {
+                Section {
+                    Toggle("Markierte Mails als Aufgaben in den Eingang", isOn: $mailImport)
+                    HStack {
+                        Button("Jetzt abrufen") { Task { await model.importOutlookMails() } }
+                            .disabled(!account.isConnected)
+                        if let status = model.outlookMailStatus {
+                            Text(status)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer()
+                    }
+                } header: {
+                    Text("Mails")
+                } footer: {
+                    SettingsFootnote("In Outlook eine Mail mit der Fahne zur Nachverfolgung markieren: Tagwerk holt sie alle 15 Minuten als Aufgabe in den Eingang, mit Betreff, Absender und Link zur Mail. Jede Mail kommt nur einmal, auch wenn du die Aufgabe löschst.")
+                }
+
+                Section {
+                    Picker("Termine aus", selection: Binding(
+                        get: { model.calendarSource },
+                        set: { model.setCalendarSource($0) }
+                    )) {
+                        Text("Apple Kalender").tag("apple")
+                        Text("Outlook (Microsoft 365)").tag("outlook")
+                    }
+                } header: {
+                    Text("Kalender")
+                } footer: {
+                    SettingsFootnote("Gilt für Start, Woche und Kalender. Zeitblöcke schreibt Tagwerk weiter über die Kalender-App (Einstellungen › Kalender) und blendet sie in den Outlook-Terminen aus.")
+                }
+
+                Section {
+                    LabeledContent("Weiterleitungs-URI") {
+                        HStack(spacing: 4) {
+                            Text(MicrosoftGraph.redirectURI)
+                                .font(.callout.monospaced())
+                                .textSelection(.enabled)
+                            CopyButton(text: MicrosoftGraph.redirectURI, help: "Weiterleitungs-URI kopieren")
+                        }
+                    }
+                    LabeledContent("Berechtigungen (delegiert)") {
+                        Text(MicrosoftGraph.scopes.joined(separator: ", "))
+                            .font(.callout.monospaced())
+                            .textSelection(.enabled)
+                            .multilineTextAlignment(.trailing)
+                    }
+                } header: {
+                    Text("Für die IT")
+                } footer: {
+                    SettingsFootnote("App-Registrierung in Microsoft Entra ID: Plattform „Mobile und Desktopanwendungen“ mit dieser Weiterleitungs-URI, „Öffentliche Clientflows zulassen“ an, kein geheimer Schlüssel, nur diese delegierten Berechtigungen.")
+                }
+            }
+        }
+        .settingsPage(height: 560)
+        .onChange(of: enabled) {
+            account.settingsChanged()
+            model.outlookConnectionChanged()
+        }
+        .onChange(of: tenant) { account.settingsChanged() }
+        .onChange(of: clientID) { account.settingsChanged() }
+        .onChange(of: mailImport) { model.settingsChanged() }
     }
 }
 
