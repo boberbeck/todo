@@ -173,7 +173,7 @@ struct CalendarColumn: View {
 
             ForEach(model.timedEvents) { event in
                 let top = max(0, y(event.start))
-                EventBlock(event: event, height: max(16, y(event.end) - top), logged: model.isLogged(event))
+                EventBlock(event: event, height: max(16, y(event.end) - top), logged: model.isLogged(event) || model.isShownAsTask(event))
                     .padding(.leading, labelWidth + 2)
                     .padding(.trailing, 8)
                     .offset(y: top)

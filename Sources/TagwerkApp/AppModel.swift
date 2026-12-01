@@ -958,8 +958,9 @@ final class AppModel {
     /// Termin, der als Aufgabe mit erfasster Zeit in Tagwerk steht: dort zeigt Tagwerk nur noch die Aufgabe.
     /// Im Kalender selbst bleibt der Termin.
     func isShownAsTask(_ event: CalendarEvent) -> Bool {
-        guard let task = loggedTask(for: event) else { return false }
-        return entries.contains { $0.taskID == task.id }
+        if let task = loggedTask(for: event), entries.contains(where: { $0.taskID == task.id }) { return true }
+        // Auch ohne Verknüpfung: Zeit für eine Aufgabe mit gleichem Titel deckt den Termin ab
+        return EventCoverage.isCovered(event, entries: entries, taskTitle: { self.task($0)?.title }, now: now)
     }
 
     func requestCalendarAccess() async {

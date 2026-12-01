@@ -160,3 +160,34 @@ public enum CalendarLanes {
         return result
     }
 }
+
+/// Termine, für die schon Zeit erfasst ist: Tagwerk zeigt dann nur noch die erfasste Zeit (der Termin bleibt im Kalender).
+public enum EventCoverage {
+    /// Titel zum Vergleichen: klein, ohne doppelte Leerzeichen.
+    public static func normalized(_ title: String) -> String {
+        title.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
+    /// Deckt erfasste Zeit einer Aufgabe mit gleichem Titel den Termin größtenteils ab (mindestens die Hälfte
+    /// des kürzeren von beiden)? Greift auch, wenn die Aufgabe nicht über „Termin übernehmen“ entstanden ist
+    /// oder der Kalender die Kennung des Termins geändert hat.
+    public static func isCovered(
+        _ event: CalendarEvent,
+        entries: [TimeEntry],
+        taskTitle: (UUID) -> String?,
+        now: Date
+    ) -> Bool {
+        guard event.showsTitle, !event.isAllDay, event.end > event.start else { return false }
+        let key = normalized(event.title)
+        guard !key.isEmpty else { return false }
+        let interval = DateInterval(start: event.start, end: event.end)
+        return entries.contains { entry in
+            let end = entry.end ?? now
+            guard entry.start < event.end, end > event.start, let taskID = entry.taskID else { return false }
+            let overlap = TimeMath.overlap(of: entry, with: interval, now: now)
+            let shorter = min(interval.duration, end.timeIntervalSince(entry.start))
+            guard shorter > 0, overlap >= shorter * 0.5 else { return false }
+            return taskTitle(taskID).map(normalized) == key
+        }
+    }
+}
