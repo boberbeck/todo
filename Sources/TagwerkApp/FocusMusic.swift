@@ -1,4 +1,5 @@
 import Foundation
+import MediaPlayer
 import Observation
 import TagwerkCore
 
@@ -107,6 +108,7 @@ final class FocusMusic {
             trackTitle = nil
             trackArtist = nil
             problem = nil
+            publishNowPlaying()
         }
     }
 
@@ -202,6 +204,52 @@ final class FocusMusic {
                 self.youtubeHistory = YouTubeHistory.settingTitle(title, for: self.youtubeLinkText, in: self.youtubeHistory)
             }
         }
+        setUpMediaKeys()
+    }
+
+    // MARK: Medientasten
+
+    /// Medientasten (F7 zurück, F8 Wiedergabe/Pause, F9 weiter) und „Jetzt läuft“ im Kontrollzentrum steuern die
+    /// Fokusmusik in Tagwerk (Radio, YouTube, Klangwelt). Bei Apple Music steuern die Tasten ohnehin die Musik-App.
+    private func setUpMediaKeys() {
+        let center = MPRemoteCommandCenter.shared()
+        center.togglePlayPauseCommand.addTarget { [weak self] _ in
+            Task { @MainActor [weak self] in self?.togglePlayPause() }
+            return .success
+        }
+        center.playCommand.addTarget { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.state != .playing else { return }
+                self.togglePlayPause()
+            }
+            return .success
+        }
+        center.pauseCommand.addTarget { [weak self] _ in
+            Task { @MainActor [weak self] in self?.pause() }
+            return .success
+        }
+        center.nextTrackCommand.addTarget { [weak self] _ in
+            Task { @MainActor [weak self] in self?.nextTrack() }
+            return .success
+        }
+        center.previousTrackCommand.isEnabled = false
+    }
+
+    /// Meldet die laufende Fokusmusik bei macOS an (oder ab), damit die Medientasten bei Tagwerk landen.
+    /// Apple Music bleibt außen vor: Dort ist die Musik-App selbst angemeldet.
+    private func publishNowPlaying() {
+        let center = MPNowPlayingInfoCenter.default()
+        guard source != .appleMusic, state != .stopped, !isDemo else {
+            center.nowPlayingInfo = nil
+            center.playbackState = .stopped
+            return
+        }
+        center.nowPlayingInfo = [
+            MPMediaItemPropertyTitle: trackTitle ?? selectionName ?? "Fokusmusik",
+            MPMediaItemPropertyArtist: trackArtist ?? "Tagwerk",
+        ]
+        center.playbackState = state == .playing ? .playing : .paused
+        MPRemoteCommandCenter.shared().nextTrackCommand.isEnabled = canSkip
     }
 
     private func update(playing: Bool, title: String?, subtitle: String?, problem: String?) {
@@ -217,6 +265,7 @@ final class FocusMusic {
         } else if playing {
             self.problem = nil
         }
+        publishNowPlaying()
     }
 
     // MARK: Auswahl
