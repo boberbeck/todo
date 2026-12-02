@@ -392,6 +392,37 @@ final class DailyCloseTests: XCTestCase {
         XCTAssertTrue(todoLine.isDone)
     }
 
+    func testOpenDaysFindForgottenWorklogs() {
+        let ticket = TaskItem(
+            title: "VPN-Störung", source: .ticket, externalID: "1234",
+            workDescription: "Logs geprüft", externalKey: "998877"
+        )
+        let todo = TaskItem(title: "Angebot schreiben")
+        let yesterday = day.adding(days: -1, calendar: calendar)
+        let older = day.adding(days: -3, calendar: calendar)
+        let tooOld = day.adding(days: -20, calendar: calendar)
+        func on(_ date: LocalDate, _ hour: Int, _ minutes: Int) -> TimeEntry {
+            let start = FreeTime.date(on: date, minutes: hour * 60, calendar: calendar)
+            return TimeEntry(taskID: ticket.id, start: start, end: start.addingTimeInterval(Double(minutes) * 60))
+        }
+        let entries = [
+            on(yesterday, 9, 40), on(older, 10, 20), on(tooOld, 9, 30), on(day, 9, 30),
+            TimeEntry(taskID: todo.id, start: FreeTime.date(on: yesterday, minutes: 14 * 60, calendar: calendar),
+                      end: FreeTime.date(on: yesterday, minutes: 15 * 60, calendar: calendar)),
+        ]
+        let rules = BookingRules(roundingStep: 15, roundingMode: .nearest)
+        let open = DailyClose.openDays(before: day, tasks: [ticket, todo], entries: entries, bookings: [], rules: rules, now: at(18), calendar: calendar)
+        XCTAssertEqual(open, [OpenDay(day: yesterday, openLines: 1, minutes: 45), OpenDay(day: older, openLines: 1, minutes: 15)],
+                       "heute und Tage vor mehr als zwei Wochen zählen nicht, Aufgaben ohne Ticket auch nicht")
+
+        // Gesendet oder bewusst ohne Worklog: der Tag ist erledigt
+        let line = DailyClose.lines(for: yesterday, tasks: [ticket], entries: entries, bookings: [], rules: rules, now: at(18), calendar: calendar)[0]
+        let sent = BookingQueue.confirmed(DailyClose.prepare(line, now: at(18))[0], reference: "WL-1", now: at(18))
+        let olderLine = DailyClose.lines(for: older, tasks: [ticket], entries: entries, bookings: [], rules: rules, now: at(18), calendar: calendar)[0]
+        let skipped = BookingQueue.skipped(olderLine, target: .manageEngine, minutes: 15, now: at(18))
+        XCTAssertTrue(DailyClose.openDays(before: day, tasks: [ticket], entries: entries, bookings: [sent, skipped], rules: rules, now: at(18), calendar: calendar).isEmpty)
+    }
+
     func testPrepareSkipsDoneAndIncompleteTargets() {
         var ticket = TaskItem(
             title: "Drucker", source: .ticket, externalID: "1241",

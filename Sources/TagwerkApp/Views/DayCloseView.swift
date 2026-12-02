@@ -46,8 +46,16 @@ struct DayCloseView: View {
         }
         .navigationTitle("Tag abschließen")
         .onAppear {
-            day = model.today
+            // „Nachholen“ auf Start öffnet direkt den liegengebliebenen Tag
+            day = model.closeDayRequest ?? model.today
+            model.closeDayRequest = nil
             reflection = model.reflection(for: day)
+        }
+        .onChange(of: model.closeDayRequest) {
+            if let requested = model.closeDayRequest {
+                day = requested
+                model.closeDayRequest = nil
+            }
         }
         .onChange(of: day) {
             overrides = [:]
@@ -71,6 +79,7 @@ struct DayCloseView: View {
                 Text("\(lineCount) Aufgaben · \(TimeMath.format(minutes: total)) h · gerundet auf \(model.bookingRules.roundingStep) Minuten")
                     .font(.callout)
                     .foregroundStyle(.secondary)
+                OpenDaysRow(current: day) { day = $0 }
                 if let absence = model.absence(on: day) {
                     Label("\(absence.label) eingetragen", systemImage: absence.kind.symbol)
                         .font(.callout)
@@ -128,6 +137,13 @@ struct DayCloseView: View {
                         .lineLimit(2)
                 }
                 Spacer()
+                if day < model.today, model.openCloseDays.contains(where: { $0.day == day }) {
+                    Button("Rest ohne Worklog") {
+                        let count = model.skipOpenWorklogs(on: day)
+                        message = "\(count) Aufgabe\(count == 1 ? "" : "n") ohne Worklog abgeschlossen. Rückgängig je Zeile über „ohne Worklog“."
+                    }
+                    .help("Für die noch offenen Aufgaben dieses Tages bewusst keinen Worklog senden (z. B. Ticket schon geschlossen)")
+                }
                 Button {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(model.dayListText(for: day, minutes: overrides), forType: .string)
@@ -159,6 +175,29 @@ struct DayCloseView: View {
             get: { overrides[line.id] ?? line.minutes },
             set: { overrides[line.id] = $0 }
         )
+    }
+}
+
+/// Andere Tage mit noch nicht gesendeten Worklogs, zum Hinspringen.
+struct OpenDaysRow: View {
+    @Environment(AppModel.self) private var model
+    let current: LocalDate
+    let choose: (LocalDate) -> Void
+
+    var body: some View {
+        let others = model.openCloseDays.filter { $0.day != current }
+        if !others.isEmpty {
+            HStack(spacing: 6) {
+                Label("Worklogs offen:", systemImage: "exclamationmark.circle")
+                    .foregroundStyle(Theme.warning)
+                ForEach(others.prefix(5), id: \.day) { open in
+                    Button("\(model.dayLabel(open.day)) (\(open.openLines))") { choose(open.day) }
+                        .buttonStyle(GhostButtonStyle(small: true))
+                        .help("\(open.openLines) Aufgabe\(open.openLines == 1 ? "" : "n") mit Ticket, \(TimeMath.format(minutes: open.minutes)) h, noch nicht an ManageEngine gesendet")
+                }
+            }
+            .font(.callout)
+        }
     }
 }
 

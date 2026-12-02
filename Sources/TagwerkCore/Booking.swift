@@ -188,7 +188,49 @@ public struct BookingLine: Identifiable, Equatable, Sendable {
 }
 
 /// Tagesabschluss: aus erfasster Zeit werden Buchungen.
+/// Ein Tag mit Zeit auf Tickets, deren Worklogs noch nicht gesendet sind (Tagesabschluss vergessen).
+public struct OpenDay: Equatable, Sendable {
+    public var day: LocalDate
+    /// Aufgaben mit Ticket, deren Worklog fehlt
+    public var openLines: Int
+    /// gerundete Minuten dieser Aufgaben
+    public var minutes: Int
+
+    public init(day: LocalDate, openLines: Int, minutes: Int) {
+        self.day = day
+        self.openLines = openLines
+        self.minutes = minutes
+    }
+}
+
 public enum DailyClose {
+    /// Tage vor `today` (höchstens `lookback` Tage zurück), an denen Zeit auf Tickets erfasst, der Worklog aber
+    /// weder gesendet noch bewusst ausgelassen ist. Neueste zuerst.
+    public static func openDays(
+        before today: LocalDate,
+        lookback: Int = 14,
+        tasks: [TaskItem],
+        entries: [TimeEntry],
+        bookings: [Booking],
+        rules: BookingRules,
+        now: Date,
+        calendar: Calendar = .current
+    ) -> [OpenDay] {
+        guard lookback > 0 else { return [] }
+        let first = today.adding(days: -lookback, calendar: calendar)
+        let window = DateInterval(start: first.startDate(calendar: calendar), end: today.startDate(calendar: calendar))
+        let recent = entries.filter { TimeMath.overlap(of: $0, with: window, now: now) > 0 }
+        guard !recent.isEmpty else { return [] }
+        let relevantBookings = bookings.filter { $0.day >= first && $0.day < today }
+        return (1...lookback).compactMap { offset -> OpenDay? in
+            let day = today.adding(days: -offset, calendar: calendar)
+            let open = lines(for: day, tasks: tasks, entries: recent, bookings: relevantBookings, rules: rules, now: now, calendar: calendar)
+                .filter { !$0.targets.isEmpty && !$0.isDone }
+            guard !open.isEmpty else { return nil }
+            return OpenDay(day: day, openLines: open.count, minutes: open.reduce(0) { $0 + $1.minutes })
+        }
+    }
+
     public static func lines(
         for day: LocalDate,
         tasks: [TaskItem],

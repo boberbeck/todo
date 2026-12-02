@@ -711,15 +711,37 @@ final class AppModel {
         return Pomodoro.remaining(pomodoro, settings: pomodoroSettings, now: now)
     }
 
+    /// Pomodoro an: Jeder Timer-Start startet auch die Runde, egal ob aus dem Fokus, von Start, der Menüleiste,
+    /// dem Stream Deck oder per Kürzel. Läuft schon eine Arbeitsrunde, wechselt nur die Aufgabe.
     private func pomodoroTimerStarted(_ taskID: UUID) {
         guard isPomodoroEnabled else { return }
+        pomodoroDismissedEntryID = nil
         if var current = pomodoro, current.phase == .work {
             current.taskID = taskID
             pomodoro = current
-        } else if pomodoro != nil || selection == .focus {
-            // Neu im Fokus gestartet oder nach (oder statt) der Pause weiter
+        } else {
             pomodoro = Pomodoro.startWork(previous: pomodoro, taskID: taskID, now: Date())
         }
+    }
+
+    /// Bewusst beendeter Pomodoro: für diesen laufenden Eintrag nicht von selbst neu starten.
+    @ObservationIgnored private var pomodoroDismissedEntryID: UUID?
+
+    /// Jede Sekunde: Läuft ein Timer, der nicht über Tagwerk selbst gestartet wurde (z. B. von Claude, nachgetragen
+    /// „seit …“), läuft die Pomodoro-Runde trotzdem mit, ab dem Start des Timers.
+    private func syncPomodoroWithTimer() {
+        guard isPomodoroEnabled, let running = runningEntry, running.end == nil, let taskID = running.taskID,
+              running.id != pomodoroDismissedEntryID else { return }
+        let current = Date()
+        if let state = pomodoro {
+            // In der Pause oder „bereit“ neu gestartet: neue Runde
+            guard state.phase != .work, running.start > state.phaseStart else { return }
+            pomodoro = Pomodoro.startWork(previous: state, taskID: taskID, now: current)
+        } else {
+            let start = current.timeIntervalSince(running.start) < 120 ? running.start : current
+            pomodoro = Pomodoro.startWork(previous: nil, taskID: taskID, now: start)
+        }
+        AppLog.info("Pomodoro", "Runde mit dem Timer gestartet")
     }
 
     /// Pause vorzeitig beenden; danach „Weiter“.
@@ -737,6 +759,7 @@ final class AppModel {
     }
 
     func endPomodoro() {
+        pomodoroDismissedEntryID = runningEntry?.id
         pomodoro = nil
     }
 
@@ -780,6 +803,7 @@ final class AppModel {
         endBreakForWork()
         apply(TimerLogic.start(taskID: taskID, entries: entries, since: since, now: Date()))
         focusedTaskID = taskID
+        pomodoroTimerStarted(taskID)
     }
 
     /// Ende des letzten abgeschlossenen Eintrags heute, z. B. für „seit dem letzten Eintrag“.
@@ -2280,7 +2304,47 @@ final class AppModel {
                 parts.append("\(pendingME.count) Worklog(s) warten, bis ManageEngine in den Einstellungen eingerichtet ist.")
             }
         }
+        refreshOpenCloseDays()
         return parts.isEmpty ? "Alle Worklogs sind gesendet." : parts.joined(separator: " ")
+    }
+
+    // MARK: Liegengebliebene Tage
+
+    /// Tage der letzten zwei Wochen mit Zeit auf Tickets, deren Worklogs noch fehlen (Tagesabschluss vergessen).
+    /// Nur mit eingerichtetem ManageEngine; wird jede Minute und nach dem Buchen neu bestimmt.
+    private(set) var openCloseDays: [OpenDay] = []
+    /// Tag, den der Tagesabschluss beim nächsten Öffnen zeigt (z. B. „Nachholen“ auf Start)
+    var closeDayRequest: LocalDate?
+
+    func refreshOpenCloseDays() {
+        guard manageEngine.isReady else {
+            if !openCloseDays.isEmpty { openCloseDays = [] }
+            return
+        }
+        let found = DailyClose.openDays(before: today, tasks: tasks, entries: entries, bookings: bookings, rules: bookingRules, now: Date())
+        if found != openCloseDays { openCloseDays = found }
+    }
+
+    /// Öffnet den Tagesabschluss für einen bestimmten Tag.
+    func openDayClose(_ day: LocalDate) {
+        closeDayRequest = day
+        selection = .close
+    }
+
+    /// Offene Worklogs eines Tages bewusst nicht senden (z. B. Ticket längst zu). Gibt die Anzahl zurück.
+    @discardableResult
+    func skipOpenWorklogs(on day: LocalDate) -> Int {
+        let open = closeLines(for: day).filter { !$0.targets.isEmpty && !$0.isDone }
+        for line in open { skipManageEngine(line, minutes: line.minutes) }
+        refreshOpenCloseDays()
+        return open.count
+    }
+
+    /// „gestern“ oder „Mo, 30.11.“
+    func dayLabel(_ day: LocalDate) -> String {
+        if day == today.adding(days: -1) { return "gestern" }
+        if day == today.adding(days: -2) { return "vorgestern" }
+        return day.startDate().formatted(.dateTime.weekday(.abbreviated).day().month(.twoDigits))
     }
 
     /// Sendet fällige Worklogs, auch Wiederholungen nach Fehlern.
@@ -2379,6 +2443,7 @@ final class AppModel {
     /// Kein Worklog im Ticket für diese Zeile (dort freiwillig).
     func skipManageEngine(_ line: BookingLine, minutes: Int) {
         save(BookingQueue.skipped(line, target: .manageEngine, minutes: minutes, now: Date()))
+        refreshOpenCloseDays()
     }
 
     func unskipManageEngine(_ line: BookingLine) {
@@ -2386,6 +2451,7 @@ final class AppModel {
         booking.status = .pending
         booking.updatedAt = Date()
         save(booking)
+        refreshOpenCloseDays()
     }
 
     /// Liste des Tages zum Kopieren (Aufgabe, Kunde, Ticket, Stunden, Beschreibung), z. B. zum Abtippen in ein anderes System.
@@ -2947,10 +3013,13 @@ final class AppModel {
             refreshEvents()
             showPlanningIfDue()
             backupIfDue()
+            refreshOpenCloseDays()
         }
         autoSyncTicketsIfDue()
         reloadIfChangedElsewhere()
+        syncPomodoroWithTimer()
         checkPomodoro()
+        if tickCount % 60 == 10 { refreshOpenCloseDays() }
         if tickCount % 600 == 0 { updater.checkIfDue() }
         if tickCount % 60 == 30 { importOutlookMailsIfDue() }
         if tickCount % 30 == 0, updater.pendingAutoInstall {

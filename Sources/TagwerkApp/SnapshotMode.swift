@@ -290,7 +290,6 @@ enum SnapshotMode {
         if let standing = model.tasks.first(where: \.isStanding) {
             controlPaths.append("starten/\(standing.id.uuidString)")
             controlPaths.append("status")
-            controlPaths.append("stopp")
         }
         for action in controlPaths {
             guard let url = URL(string: model.control.url(for: action)) else { continue }
@@ -301,6 +300,9 @@ enum SnapshotMode {
                 log("Steuerung \(action.prefix(12)): \(error)")
             }
         }
+        // Pomodoro läuft mit dem Timer an, auch wenn er nicht im Fokus gestartet wurde
+        log("Pomodoro nach Timer-Start von außen: \(model.pomodoro.map { "\($0.phase)" } ?? "keiner") (Pomodoro \(model.isPomodoroEnabled ? "an" : "aus"), Ansicht \(model.selection))")
+        if let url = URL(string: model.control.url(for: "stopp")) { _ = try? await URLSession.shared.data(from: url) }
         // Plugin mit eingebautem Schlüssel packen und hineinsehen
         do {
             let package = try StreamDeckPlugin.makePackage(token: "probe-schluessel-123456", port: model.control.port)

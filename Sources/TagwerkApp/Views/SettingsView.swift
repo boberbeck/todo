@@ -1553,7 +1553,7 @@ struct PomodoroSettingsSection: View {
 
     var body: some View {
         Section {
-            Toggle("Pomodoro im Fokus", isOn: Binding(
+            Toggle("Pomodoro mit jedem Timer", isOn: Binding(
                 get: { model.isPomodoroEnabled },
                 set: { model.setPomodoroEnabled($0) }
             ))

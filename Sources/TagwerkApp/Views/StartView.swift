@@ -17,6 +17,9 @@ struct StartView: View {
                 if let absence = model.absence(on: model.today) {
                     AbsenceBanner(absence: absence)
                 }
+                if !model.openCloseDays.isEmpty {
+                    OpenWorklogBanner(days: model.openCloseDays)
+                }
                 DayBand()
                 StandingTaskStrip()
             }
@@ -380,6 +383,39 @@ struct InboxRow: View {
         .draggable(task.id.uuidString)
         .onTapGesture(count: 2) { model.openFocus(task.id) }
         .contextMenu { TaskContextMenu(task: task) }
+    }
+}
+
+/// Hinweis auf Start: An einem früheren Tag wurde der Tag nicht abgeschlossen, Worklogs an ManageEngine fehlen.
+struct OpenWorklogBanner: View {
+    @Environment(AppModel.self) private var model
+    let days: [OpenDay]
+
+    var body: some View {
+        let lines = days.reduce(0) { $0 + $1.openLines }
+        let minutes = days.reduce(0) { $0 + $1.minutes }
+        HStack(spacing: 12) {
+            Image(systemName: "paperplane")
+                .font(.system(size: 16))
+                .foregroundStyle(Theme.warning)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(days.count == 1
+                     ? "Worklogs von \(model.dayLabel(days[0].day)) noch nicht gesendet"
+                     : "Worklogs von \(days.count) Tagen noch nicht gesendet")
+                    .font(.system(size: 14, weight: .medium))
+                Text("\(lines) Aufgabe\(lines == 1 ? "" : "n") mit Ticket · \(TimeMath.format(minutes: minutes)) h"
+                     + (days.count > 1 ? " · " + days.prefix(4).map { model.dayLabel($0.day) }.joined(separator: ", ") : ""))
+                    .font(.caption)
+                    .foregroundStyle(Theme.secondary)
+            }
+            Spacer(minLength: 12)
+            Button("Nachholen") { model.openDayClose(days[0].day) }
+                .buttonStyle(GhostButtonStyle(prominent: true, small: true))
+                .help("Tagesabschluss für \(model.dayLabel(days[0].day)) öffnen und die Worklogs senden")
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .surface(radius: Theme.Radius.control, elevation: .flat, fill: Theme.surfaceRaised)
     }
 }
 
