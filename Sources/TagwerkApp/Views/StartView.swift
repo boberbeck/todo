@@ -409,6 +409,9 @@ struct OpenWorklogBanner: View {
                     .foregroundStyle(Theme.secondary)
             }
             Spacer(minLength: 12)
+            Button("Ignorieren") { model.ignoreOpenDays(days.map(\.day)) }
+                .buttonStyle(GhostButtonStyle(small: true))
+                .help("Für diese Tage nicht mehr erinnern. Es wird nichts gesendet; über den Tagesabschluss (Pfeil zum Vortag) geht es trotzdem noch. Ganz abschalten: Einstellungen › ManageEngine.")
             Button("Nachholen") { model.openDayClose(days[0].day) }
                 .buttonStyle(GhostButtonStyle(prominent: true, small: true))
                 .help("Tagesabschluss für \(model.dayLabel(days[0].day)) öffnen und die Worklogs senden")

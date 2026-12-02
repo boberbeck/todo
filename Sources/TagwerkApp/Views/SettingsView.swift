@@ -715,6 +715,7 @@ struct ManageEngineSettings: View {
     @State private var isChecking = false
     @State private var searchText = ""
     @AppStorage(Preferences.defaultWorklogTypeKey) private var defaultWorklogType = "Ticketbearbeitung"
+    @AppStorage(Preferences.remindOpenWorklogsKey) private var remindOpenWorklogs = true
 
     var body: some View {
         let config = ManageEngineConfig(baseURL: baseURL, authKind: ManageEngineConfig.AuthKind(rawValue: authKind) ?? .authtoken, technicianID: technician)
@@ -759,10 +760,14 @@ struct ManageEngineSettings: View {
                         Text(type).tag(type)
                     }
                 }
+                Toggle("An nicht gesendete Worklogs erinnern", isOn: Binding(
+                    get: { remindOpenWorklogs },
+                    set: { remindOpenWorklogs = $0; model.setRemindOpenWorklogs($0) }
+                ))
             } header: {
-                Text("Work Log Type")
+                Text("Worklogs")
             } footer: {
-                SettingsFootnote("Heißen genau wie in ServiceDesk Plus. Pro Ticket wählst du ihn im Fokus, im Tagesabschluss oder per Rechtsklick; ohne Auswahl gilt dieser Standard.")
+                SettingsFootnote("Work Log Types heißen genau wie in ServiceDesk Plus. Pro Ticket wählst du ihn im Fokus, im Tagesabschluss oder per Rechtsklick; ohne Auswahl gilt dieser Standard. Die Erinnerung steht auf Start, wenn an einem der letzten 14 Tage Zeit auf Tickets nicht gesendet wurde; „Ignorieren“ blendet sie für diese Tage aus, Einschalten hier holt ignorierte Tage zurück.")
             }
 
             Section {

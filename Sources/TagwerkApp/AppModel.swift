@@ -2317,12 +2317,36 @@ final class AppModel {
     var closeDayRequest: LocalDate?
 
     func refreshOpenCloseDays() {
-        guard manageEngine.isReady else {
+        guard manageEngine.isReady, UserDefaults.standard.bool(forKey: Preferences.remindOpenWorklogsKey) else {
             if !openCloseDays.isEmpty { openCloseDays = [] }
             return
         }
+        let ignored = ignoredOpenDays
         let found = DailyClose.openDays(before: today, tasks: tasks, entries: entries, bookings: bookings, rules: bookingRules, now: Date())
+            .filter { !ignored.contains($0.day) }
         if found != openCloseDays { openCloseDays = found }
+    }
+
+    /// Tage, an die nicht mehr erinnert wird. Senden geht dort weiter über den Tagesabschluss.
+    private var ignoredOpenDays: Set<LocalDate> {
+        Set((UserDefaults.standard.stringArray(forKey: Preferences.ignoredOpenDaysKey) ?? []).compactMap { LocalDate(string: $0) })
+    }
+
+    /// „Ignorieren“ auf Start: an diese Tage nicht mehr erinnern (nichts wird gesendet oder ausgelassen).
+    func ignoreOpenDays(_ days: [LocalDate]) {
+        // Ältere Einträge fallen raus, sie liegen ohnehin außerhalb der zwei Wochen
+        let oldest = today.adding(days: -30)
+        let kept = ignoredOpenDays.union(days).filter { $0 >= oldest }
+        UserDefaults.standard.set(kept.map(\.string).sorted(), forKey: Preferences.ignoredOpenDaysKey)
+        AppLog.info("Tagesabschluss", "Erinnerung an offene Worklogs ignoriert: \(days.count) Tag(e)")
+        refreshOpenCloseDays()
+    }
+
+    /// Erinnerung an offene Worklogs ein- oder ausschalten (Einstellungen › ManageEngine).
+    func setRemindOpenWorklogs(_ enabled: Bool) {
+        UserDefaults.standard.set(enabled, forKey: Preferences.remindOpenWorklogsKey)
+        if enabled { UserDefaults.standard.removeObject(forKey: Preferences.ignoredOpenDaysKey) }
+        refreshOpenCloseDays()
     }
 
     /// Öffnet den Tagesabschluss für einen bestimmten Tag.

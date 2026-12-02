@@ -186,6 +186,10 @@ enum Preferences {
     static let remoteTunnelCommandKey = "remoteMCPTunnelCommand"
     /// Standard-Work-Log-Type für Tickets, bei denen keiner gewählt ist.
     static let defaultWorklogTypeKey = "worklogTypeDefault"
+    /// Auf Start an Tage mit nicht gesendeten Worklogs erinnern
+    static let remindOpenWorklogsKey = "remindOpenWorklogs"
+    /// Tage, an deren offene Worklogs nicht mehr erinnert wird („Ignorieren“), als „JJJJ-MM-TT“
+    static let ignoredOpenDaysKey = "ignoredOpenWorklogDays"
     /// Work Log Types in ServiceDesk Plus, genau wie dort benannt (Pflichtfeld beim Worklog).
     static let knownWorklogTypes = [
         "Change Bearbeitung",
@@ -245,6 +249,7 @@ enum Preferences {
             roundingStepKey: 15,
             roundingModeKey: RoundingMode.nearest.rawValue,
             meAutoFetchKey: true,
+            remindOpenWorklogsKey: true,
             idleMinutesKey: 10,
             pomodoroWorkKey: 25,
             pomodoroShortBreakKey: 5,
