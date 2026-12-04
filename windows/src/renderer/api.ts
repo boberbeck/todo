@@ -9,6 +9,7 @@ export interface Bridge {
   onState(listener: (state: AppState) => void): () => void;
   onNavigate(listener: (route: string) => void): () => void;
   onChime(listener: (kind: string) => void): () => void;
+  onMusic(listener: (command: string) => void): () => void;
   platform: string;
 }
 

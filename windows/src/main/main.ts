@@ -7,11 +7,13 @@ import {
 import fs from "node:fs";
 import path from "node:path";
 import * as Claude from "./claude";
+import { ControlServer, makeToken, type ControlHooks } from "./control";
 import * as Outlook from "./outlook";
 import { log, setLogFile, tail } from "./log";
 import { Model } from "./model";
 import { Secrets } from "./secrets";
 import * as Spotify from "./spotify";
+import * as StreamDeck from "./streamdeck";
 import { Updater } from "./updater";
 
 const isDev = !app.isPackaged;
@@ -23,6 +25,9 @@ let quitting = false;
 let broadcastTimer: NodeJS.Timeout | null = null;
 let updater: Updater;
 let secretsStore: Secrets;
+let control: ControlServer;
+// Stand der Fokusmusik, wie ihn das Fenster meldet (für Stream Deck)
+let musicInfo: ReturnType<ControlHooks["music"]> = { state: "aus", source: "Keine", title: null, artist: null, canSkip: false };
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -41,7 +46,7 @@ function rendererURL(hash = ""): string {
   return `file://${path.join(app.getAppPath(), "dist", "renderer", "index.html").replace(/\\/g, "/")}#${hash}`;
 }
 
-function createMainWindow() {
+function createMainWindow(route = "/") {
   mainWindow = new BrowserWindow({
     width: 1360,
     height: 880,
@@ -51,10 +56,14 @@ function createMainWindow() {
     title: "Tagwerk",
     icon: assetPath("icon.png"),
     autoHideMenuBar: true,
-    webPreferences: { preload: path.join(app.getAppPath(), "dist", "preload.js"), contextIsolation: true, sandbox: false },
+    // Musik, Gong und Uhr laufen auch, wenn das Fenster im Infobereich liegt
+    webPreferences: { preload: path.join(app.getAppPath(), "dist", "preload.js"), contextIsolation: true, sandbox: false, backgroundThrottling: false },
   });
   mainWindow.removeMenu();
-  void mainWindow.loadURL(rendererURL("/"));
+  void mainWindow.loadURL(rendererURL(route));
+  mainWindow.on("closed", () => {
+    mainWindow = null;
+  });
   mainWindow.on("close", (event) => {
     if (!quitting && model.settings.closeToTray) {
       event.preventDefault();
@@ -68,12 +77,92 @@ function createMainWindow() {
 }
 
 function showMain(route?: string) {
-  if (!mainWindow) createMainWindow();
-  if (mainWindow!.isMinimized()) mainWindow!.restore();
-  mainWindow!.show();
-  mainWindow!.focus();
-  if (route) mainWindow!.webContents.send("navigate", route);
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    // Frisch geöffnet: Ziel gleich mitladen („Zeit nachtragen“ öffnet sich auf Start)
+    createMainWindow(route && route !== "/logtime" ? route : "/");
+    if (route === "/logtime") mainWindow!.webContents.once("did-finish-load", () => mainWindow?.webContents.send("navigate", route));
+    return;
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+  if (route) mainWindow.webContents.send("navigate", route);
 }
+
+// MARK: Steuerung (Stream Deck, Links)
+
+function controlToken(): string {
+  let token = secretsStore.get("control");
+  if (!token) {
+    token = makeToken();
+    secretsStore.set("control", token);
+  }
+  return token;
+}
+
+function refreshControlInfo() {
+  model.control = {
+    enabled: model.settings.controlEnabled,
+    status: control?.status ?? null,
+    port: model.settings.controlPort,
+    pluginInstalled: StreamDeck.isInstalled(),
+    pluginBundled: !!StreamDeck.bundledFolder(app.getAppPath(), process.resourcesPath),
+  };
+  broadcast();
+}
+
+function startControl() {
+  control.start(model.settings.controlPort);
+  try {
+    if (StreamDeck.syncInstalledConfig(controlToken(), model.settings.controlPort)) {
+      log("info", "Steuerung", "Schlüssel und Port im installierten Stream-Deck-Plugin aktualisiert");
+    }
+  } catch (error) {
+    log("warning", "Steuerung", `Stream-Deck-Plugin nicht aktualisiert: ${(error as Error).message}`);
+  }
+}
+
+function setControlEnabled(enabled: boolean) {
+  model.updateSettings({ controlEnabled: enabled });
+  if (enabled) startControl();
+  else control.stop();
+  refreshControlInfo();
+}
+
+async function installStreamDeckPlugin(): Promise<string> {
+  const source = StreamDeck.bundledFolder(app.getAppPath(), process.resourcesPath);
+  if (!source) return "Das Plugin fehlt in dieser Fassung von Tagwerk.";
+  if (!model.settings.controlEnabled) setControlEnabled(true);
+  let file: string;
+  try {
+    file = StreamDeck.makePackage(source, controlToken(), model.settings.controlPort, app.getPath("temp"));
+  } catch (error) {
+    return `Plugin nicht gepackt: ${(error as Error).message}`;
+  }
+  const problem = await shell.openPath(file);
+  if (problem) return `Die Stream-Deck-App öffnet die Datei nicht (${problem}). Ist sie installiert? Download: elgato.com/downloads`;
+  log("info", "Steuerung", "Stream-Deck-Plugin mit Schlüssel zum Installieren geöffnet");
+  setTimeout(refreshControlInfo, 15_000);
+  return "Stream Deck öffnet sich und installiert das Plugin, mit Schlüssel. Danach die Tagwerk-Aktionen auf Tasten oder Drehregler ziehen, fertig.";
+}
+
+/** Musik steuert das Fenster (Radio spielt dort); ohne Fenster Spotify direkt. */
+function sendMusic(command: "toggle" | "next") {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send("music", command);
+  } else if (model.settings.musicSource === "spotify") {
+    void (command === "toggle" ? Spotify.playPause() : Spotify.next());
+  }
+}
+
+const controlHooks: ControlHooks = {
+  music: () => musicInfo,
+  musicToggle: () => sendMusic("toggle"),
+  musicNext: () => sendMusic("next"),
+  showMain: (route) => showMain(route),
+  showCapture: () => showCapture(),
+  logTime: () => showMain("/logtime"),
+};
 
 function showCapture() {
   if (captureWindow && !captureWindow.isDestroyed()) {
@@ -196,8 +285,13 @@ function commands(): Record<string, (...args: any[]) => unknown> {
     endPomodoro: () => m.endPomodoro(),
     updateSettings: (patch) => {
       const before = m.settings.quickCaptureShortcut;
+      const port = m.settings.controlPort;
       m.updateSettings(patch);
       if (patch.quickCaptureShortcut !== undefined && patch.quickCaptureShortcut !== before) registerShortcut();
+      if (patch.controlPort !== undefined && patch.controlPort !== port && m.settings.controlEnabled) {
+        startControl();
+        refreshControlInfo();
+      }
     },
     setReflection: (day, text) => m.setReflection(day, text),
     setMEToken: (value) => m.setMEToken(value),
@@ -272,6 +366,15 @@ function commands(): Record<string, (...args: any[]) => unknown> {
     installUpdate: () => updater.install(() => { quitting = true; }),
     setGitHubToken: (value) => { secretsStore.set("github", String(value).trim()); void updater.check(); broadcast(); },
     autoStart: () => app.getLoginItemSettings().openAtLogin,
+    // Stream Deck
+    controlEnable: (enabled) => setControlEnabled(!!enabled),
+    controlInstallPlugin: () => installStreamDeckPlugin(),
+    controlToken: () => controlToken(),
+    controlURL: (action) => `http://127.0.0.1:${m.settings.controlPort}/tagwerk/${controlToken()}/${String(action)}`,
+    controlRefresh: () => refreshControlInfo(),
+    musicReport: (info) => {
+      if (info && typeof info === "object") musicInfo = { ...musicInfo, ...info };
+    },
   };
 }
 
@@ -300,6 +403,12 @@ app.whenReady().then(() => {
   });
   updater = new Updater(() => secrets.get("github"), () => { model.update = updater.state; broadcast(); }, (level, message) => log(level, "Update", message));
   model.update = updater.state;
+  control = new ControlServer(model, controlHooks, controlToken, (level, message) => {
+    log(level, "Steuerung", message);
+    refreshControlInfo();
+  });
+  if (model.settings.controlEnabled) startControl();
+  refreshControlInfo();
   log("info", "Start", `Tagwerk ${app.getVersion()} (${updater.state.current}) für Windows, Daten: ${model.store.file}`);
 
   ipcMain.handle("state", () => model.state());

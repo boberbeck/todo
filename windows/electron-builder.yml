@@ -10,6 +10,11 @@ files:
   - dist/**
   - assets/**
   - package.json
+# Das Stream-Deck-Plugin (dasselbe wie auf dem Mac); Tagwerk packt es beim Installieren mit Schlüssel und Port
+extraResources:
+  - from: ../StreamDeck/de.tagwerk.sdPlugin
+    to: streamdeck/de.tagwerk.sdPlugin
+    filter: ["**/*", "!**/.DS_Store"]
 win:
   target:
     - target: nsis

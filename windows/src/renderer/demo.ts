@@ -58,6 +58,7 @@ export function demoState(): AppState {
     ],
     calendarStatus: null,
     outlookMailStatus: null,
+    control: { enabled: true, status: "Läuft auf 127.0.0.1:8766", port: 8766, pluginInstalled: false, pluginBundled: true },
   };
 }
 
@@ -69,6 +70,7 @@ export function demoBridge(): Bridge {
     onState: () => () => undefined,
     onNavigate: () => () => undefined,
     onChime: () => () => undefined,
+    onMusic: () => () => undefined,
     platform: "demo",
   };
 }

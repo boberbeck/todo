@@ -57,6 +57,7 @@ export class Model {
   idlePrompt: { since: number; minutes: number } | null = null;
   /** Stand der automatischen Updates (setzt der Hauptprozess) */
   update: import("./updater").UpdateState | null = null;
+  control: import("../shared/state").ControlInfo | null = null;
   /** Termine aus Outlook für die geladenen Wochen */
   events: import("../core/models").CalendarEvent[] = [];
   calendarStatus: string | null = null;
@@ -115,6 +116,7 @@ export class Model {
       events: this.events,
       calendarStatus: this.calendarStatus,
       outlookMailStatus: this.outlookMailStatus,
+      control: this.control,
     };
   }
 

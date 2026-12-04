@@ -1,7 +1,7 @@
 {
   "UUID": "de.tagwerk",
   "Name": "Tagwerk",
-  "Version": "1.2.0.0",
+  "Version": "1.3.0.0",
   "Author": "Tagwerk",
   "Description": "Tagwerk auf dem Stream Deck: Timer, Aufgaben, Pomodoro, Tagesziel, Termine und Fokusmusik, live auf den Tasten und dem Display der Drehregler.",
   "Icon": "imgs/plugin",
@@ -17,6 +17,10 @@
     {
       "Platform": "mac",
       "MinimumVersion": "12"
+    },
+    {
+      "Platform": "windows",
+      "MinimumVersion": "10"
     }
   ],
   "Actions": [

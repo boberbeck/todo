@@ -1,5 +1,5 @@
 // Fokus: eine Aufgabe, große Uhr, Pomodoro, Erledigt und Nächste, dazu Musik (Spotify oder Internetradio).
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import * as D from "../../core/localDate";
 import * as Plan from "../../core/dayPlan";
 import * as P from "../../core/pomodoro";
@@ -10,17 +10,7 @@ import type { AppState } from "../../shared/state";
 import { call } from "../api";
 import { Icon } from "../components/common";
 import type { TaskActions } from "../components/tasks";
-
-export const RADIO_STATIONS = [
-  { id: "dronezone", name: "Drone Zone", detail: "Ambient ohne Takt, sehr ruhig" },
-  { id: "deepspaceone", name: "Deep Space One", detail: "Tiefer Ambient, Weltraumklänge" },
-  { id: "spacestation", name: "Space Station Soma", detail: "Ambient mit sanftem Takt" },
-  { id: "fluid", name: "Fluid", detail: "Instrumentaler Hip-Hop, Lo-Fi" },
-  { id: "synphaera", name: "Synphaera", detail: "Moderne Elektronik, Synth-Ambient" },
-  { id: "cliqhop", name: "cliqhop idm", detail: "Verspielte Elektronik (IDM)" },
-  { id: "defcon", name: "DEF CON Radio", detail: "Elektronik zum Konzentrieren" },
-];
-export const radioURL = (id: string) => `https://ice2.somafm.com/${id}-128-mp3`;
+import { RADIO_STATIONS, useMusicControl, type MusicControl } from "../music";
 
 function focusTask(state: AppState): TaskItem | undefined {
   const { data } = state;
@@ -39,7 +29,7 @@ export function Focus({ state, now, actions }: { state: AppState; now: number; a
   const pomodoro = state.pomodoro;
   const ps = P.pomodoroSettings({ workMinutes: settings.pomodoroWork, shortBreakMinutes: settings.pomodoroShortBreak, longBreakMinutes: settings.pomodoroLongBreak, roundsUntilLongBreak: settings.pomodoroRounds });
   const [switching, setSwitching] = useState(false);
-  const music = useMusic(state, isRunning);
+  const music = useMusicControl();
 
   if (!task) {
     return (
@@ -118,105 +108,6 @@ export function Focus({ state, now, actions }: { state: AppState; now: number; a
   );
 }
 
-interface MusicControl {
-  playing: boolean;
-  title: string | null;
-  subtitle: string | null;
-  problem: string | null;
-  toggle(): void;
-  next(): void;
-}
-
-/** Musik im Fokus: Internetradio spielt im Fenster, Spotify in der Spotify-App (gesteuert über Windows). */
-function useMusic(state: AppState, timerRunning: boolean): MusicControl {
-  const { settings } = state;
-  const audio = useRef<HTMLAudioElement | null>(null);
-  const [playing, setPlaying] = useState(false);
-  const [title, setTitle] = useState<string | null>(null);
-  const [subtitle, setSubtitle] = useState<string | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
-  const startedByTagwerk = useRef(false);
-  const station = RADIO_STATIONS.find((s) => s.id === settings.radioStation) ?? RADIO_STATIONS[0];
-
-  // Spotify: Stand alle 5 Sekunden aus der Windows-Mediensteuerung
-  useEffect(() => {
-    if (settings.musicSource !== "spotify") return;
-    let alive = true;
-    const refresh = async () => {
-      const status = await call("spotifyStatus");
-      if (!alive || !status) return;
-      setPlaying(!!status.playing);
-      setTitle(status.title);
-      setSubtitle(status.artist ?? (status.running ? "Spotify" : "Spotify ist nicht offen"));
-    };
-    void refresh();
-    const id = setInterval(refresh, 5000);
-    return () => { alive = false; clearInterval(id); };
-  }, [settings.musicSource]);
-
-  useEffect(() => {
-    if (settings.musicSource === "radio") {
-      setTitle(station.name);
-      setSubtitle("Internetradio · SomaFM");
-    }
-    return () => {
-      audio.current?.pause();
-    };
-  }, [settings.musicSource, station.name]);
-
-  const start = async () => {
-    setProblem(null);
-    startedByTagwerk.current = true;
-    if (settings.musicSource === "radio") {
-      audio.current ??= new Audio();
-      audio.current.src = radioURL(station.id);
-      audio.current.volume = 0.6;
-      try {
-        await audio.current.play();
-        setPlaying(true);
-      } catch (e) {
-        setProblem(`Radio startet nicht: ${(e as Error).message}`);
-      }
-    } else if (settings.musicSource === "spotify") {
-      const uri = await call("spotifyURI", settings.spotifyLink);
-      const status = await call("spotifyStatus");
-      if (uri && (!status?.running || !status.playing)) {
-        await call("spotifyOpen", uri);
-        setTimeout(() => void call("spotifyPlay"), 2500);
-      } else {
-        await call("spotifyPlay");
-      }
-      setPlaying(true);
-    }
-  };
-
-  const stop = async () => {
-    if (settings.musicSource === "radio") audio.current?.pause();
-    else if (settings.musicSource === "spotify") await call("spotifyPause");
-    setPlaying(false);
-  };
-
-  // Mit dem Timer starten und anhalten (wie auf dem Mac)
-  const wasRunning = useRef(timerRunning);
-  useEffect(() => {
-    if (timerRunning && !wasRunning.current && settings.musicAutoPlay && settings.musicSource !== "none" && !playing) void start();
-    if (!timerRunning && wasRunning.current && settings.musicPauseWithTimer && startedByTagwerk.current && playing) void stop();
-    wasRunning.current = timerRunning;
-  }); // eslint-disable-line react-hooks/exhaustive-deps
-
-  return {
-    playing, title, subtitle, problem,
-    toggle: () => {
-      if (settings.musicSource === "spotify" && playing) void call("spotifyPlayPause").then(() => setPlaying(false));
-      else if (playing) void stop();
-      else void start();
-    },
-    next: () => {
-      if (settings.musicSource === "spotify") void call("spotifyNext");
-    },
-  };
-}
-
 function MusicBar({ state, music }: { state: AppState; music: MusicControl }) {
   const [picking, setPicking] = useState(false);
   const [link, setLink] = useState(state.settings.spotifyLink);
@@ -238,7 +129,7 @@ function MusicBar({ state, music }: { state: AppState; music: MusicControl }) {
         {source !== "none" && (
           <>
             <button className="icon-btn" title={music.playing ? "Pause" : "Abspielen"} onClick={music.toggle}><Icon name={music.playing ? "pause" : "play"} /></button>
-            {source === "spotify" && <button className="icon-btn" title="Nächster Titel" onClick={music.next}><Icon name="next" /></button>}
+            {music.canSkip && <button className="icon-btn" title="Nächster Titel" onClick={music.next}><Icon name="next" /></button>}
           </>
         )}
         <button className="btn small ghost" onClick={() => setPicking(!picking)}>Wählen</button>

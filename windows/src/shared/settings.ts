@@ -43,6 +43,8 @@ export interface Settings {
   importedMailIDs: string[];
   planningOnLaunch: boolean;
   lastPlannedDay: string | null;
+  controlEnabled: boolean;
+  controlPort: number;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -86,6 +88,8 @@ export const DEFAULT_SETTINGS: Settings = {
   importedMailIDs: [],
   planningOnLaunch: true,
   lastPlannedDay: null,
+  controlEnabled: false,
+  controlPort: 8766,
 };
 
 export const CUSTOMER_COLORS = ["#7a95c8", "#c9a55a", "#7faf8a", "#9a8cc4", "#c58a9b", "#6aafb0", "#b9836b", "#9da66a"];

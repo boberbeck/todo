@@ -28,6 +28,16 @@ export interface AppState {
   events: CalendarEvent[];
   calendarStatus: string | null;
   outlookMailStatus: string | null;
+  control: ControlInfo | null;
+}
+
+/** Steuerung über Stream Deck und Links. */
+export interface ControlInfo {
+  enabled: boolean;
+  status: string | null;
+  port: number;
+  pluginInstalled: boolean;
+  pluginBundled: boolean;
 }
 
 /** Befehle, die das Fenster an den Hauptprozess schickt (Name → Argumente). */

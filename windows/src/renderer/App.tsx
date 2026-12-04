@@ -5,6 +5,7 @@ import { running } from "../core/timerLogic";
 import type { UUID } from "../core/models";
 import { bridge, call, useAppState, useNow } from "./api";
 import { chime } from "./chime";
+import { MusicProvider } from "./music";
 import { Dialog, Icon } from "./components/common";
 import { CommandBar } from "./components/CommandBar";
 import { LogTimeDialog, TaskDetail, TicketDialog } from "./components/dialogs";
@@ -52,7 +53,7 @@ export function App() {
   const [logTime, setLogTime] = useState<{ taskID: UUID | null; start?: number; end?: number } | null>(null);
   const volume = state?.settings.pomodoroVolume ?? 0.8;
 
-  useEffect(() => bridge.onNavigate((r) => go(r)), []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => bridge.onNavigate((r) => (r === "/logtime" ? setLogTime({ taskID: null }) : go(r))), []); // eslint-disable-line react-hooks/exhaustive-deps
   // Beim ersten Öffnen am Tag: Tag planen
   const planningDue = !!state && state.settings.planningOnLaunch && state.settings.lastPlannedDay !== new Date().toLocaleDateString("sv-SE");
   useEffect(() => {
@@ -93,6 +94,7 @@ export function App() {
   const base = "/" + route.split("/")[1];
 
   return (
+    <MusicProvider state={state}>
     <div className="app">
       <div className="topbar">
         <div className="brand"><span style={{ color: "var(--accent)" }}><Icon name="sun" size={20} /></span>Tagwerk</div>
@@ -151,5 +153,6 @@ export function App() {
       )}
       {state.toast && <div className="toast">{state.toast.text}</div>}
     </div>
+    </MusicProvider>
   );
 }

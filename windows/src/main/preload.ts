@@ -19,5 +19,10 @@ contextBridge.exposeInMainWorld("tagwerk", {
     ipcRenderer.on("chime", handler);
     return () => ipcRenderer.removeListener("chime", handler);
   },
+  onMusic: (listener: (command: string) => void) => {
+    const handler = (_: unknown, command: string) => listener(command);
+    ipcRenderer.on("music", handler);
+    return () => ipcRenderer.removeListener("music", handler);
+  },
   platform: process.platform,
 });

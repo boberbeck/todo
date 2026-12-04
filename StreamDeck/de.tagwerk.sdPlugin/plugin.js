@@ -20,7 +20,7 @@ const COLOR = {
   bg: "#1b1a19", card: "#26231f", text: "#f2ece4", dim: "#a39b91", faint: "#5f5952", track: "#3a3631",
   accent: "#f7a048", accentBg: "#3a2817", green: "#7cc47f", greenBg: "#1f3220", red: "#ec7a64", blue: "#8db4ea",
 };
-const FONT = "-apple-system, 'SF Pro Text', 'Helvetica Neue', Helvetica, Arial, sans-serif";
+const FONT = "-apple-system, 'SF Pro Text', 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif";
 
 let socket = null;
 let pluginUUID = null;

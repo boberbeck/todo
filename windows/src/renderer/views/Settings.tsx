@@ -1,4 +1,4 @@
-// Einstellungen: Allgemein, Fokus & Pomodoro, ManageEngine, Claude, Daten (Mac-Daten übernehmen), Protokoll.
+// Einstellungen: Allgemein, Fokus & Pomodoro, ManageEngine, Outlook, Claude, Stream Deck, Daten (Mac-Daten übernehmen), Protokoll.
 import { useEffect, useState } from "react";
 import { AUTH_LABEL, KNOWN_WORKLOG_TYPES, type AuthKind, type Technician } from "../../core/manageEngine";
 import { formatMinutes } from "../../core/timeMath";
@@ -6,9 +6,9 @@ import type { Settings as S } from "../../shared/settings";
 import type { AppState } from "../../shared/state";
 import { call } from "../api";
 import { Switch } from "../components/common";
-import { RADIO_STATIONS } from "./Focus";
+import { RADIO_STATIONS } from "../music";
 
-const TABS = ["Allgemein", "Fokus", "ManageEngine", "Outlook", "Claude", "Daten", "Protokoll"] as const;
+const TABS = ["Allgemein", "Fokus", "ManageEngine", "Outlook", "Claude", "Stream Deck", "Daten", "Protokoll"] as const;
 type Tab = (typeof TABS)[number];
 
 const minutesToTime = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
@@ -34,6 +34,7 @@ export function Settings({ state }: { state: AppState }) {
         {tab === "ManageEngine" && <ManageEngine state={state} set={set} />}
         {tab === "Outlook" && <OutlookSettings state={state} set={set} />}
         {tab === "Claude" && <ClaudeSettings state={state} />}
+        {tab === "Stream Deck" && <StreamDeckSettings state={state} set={set} />}
         {tab === "Daten" && <Data state={state} />}
         {tab === "Protokoll" && <Log />}
       </div>
@@ -377,6 +378,80 @@ function OutlookSettings({ state, set }: { state: AppState; set: (p: Partial<S>)
         „Ausgewählte Mail übernehmen“ (auch auf Start beim Eingang) nimmt die Mail, die gerade in Outlook markiert ist, mit Betreff und Absender.
         In „Aufgabe öffnen“ öffnet „Mail in Outlook öffnen“ sie wieder.
       </p>
+    </>
+  );
+}
+
+/** Was die Tasten auf dem Stream Deck (oder Links) auslösen, wie auf dem Mac. */
+const CONTROL_ACTIONS: { key: string; label: string }[] = [
+  { key: "timer", label: "Timer starten oder stoppen" },
+  { key: "stopp", label: "Timer stoppen" },
+  { key: "pause", label: "Mittagspause starten oder beenden" },
+  { key: "musik", label: "Fokusmusik Wiedergabe/Pause" },
+  { key: "weiter", label: "Nächster Titel" },
+  { key: "erfassen", label: "Schnell erfassen" },
+  { key: "fokus", label: "Fokus öffnen" },
+  { key: "erledigt", label: "Fokus-Aufgabe erledigt" },
+  { key: "naechste", label: "Nächste Aufgabe in den Fokus" },
+  { key: "pomodoro", label: "Pomodoro an oder aus" },
+  { key: "pomodoro-weiter", label: "Pomodoro: Pause überspringen oder weiter" },
+  { key: "nachtragen", label: "Zeit nachtragen" },
+  { key: "oeffnen", label: "Tagwerk öffnen" },
+  { key: "planen", label: "Tag planen" },
+  { key: "abschluss", label: "Tag abschließen" },
+];
+
+function StreamDeckSettings({ state, set }: { state: AppState; set: (p: Partial<S>) => void }) {
+  const info = state.control;
+  const [message, setMessage] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [links, setLinks] = useState(false);
+  const [copied, setCopied] = useState<string | null>(null);
+  const [port, setPort] = useState(String(state.settings.controlPort));
+  useEffect(() => { void call("controlRefresh"); }, []);
+  const copy = async (what: string, value: Promise<string>) => {
+    void call("copy", await value);
+    setCopied(what);
+    setTimeout(() => setCopied(null), 1500);
+  };
+  const enabled = !!info?.enabled;
+  return (
+    <>
+      <h3>Steuerung über Stream Deck und Links</h3>
+      <div className="form">
+        <span className="lbl">Steuerung einschalten</span>
+        <Switch on={enabled} onChange={(v) => call("controlEnable", v)} />
+        <span className="lbl">Port</span>
+        <input className="field" style={{ width: 110 }} value={port} onChange={(e) => setPort(e.target.value.replace(/\D/g, ""))}
+          onBlur={() => { const n = Number(port); if (n >= 1024 && n <= 65535) set({ controlPort: n }); else setPort(String(state.settings.controlPort)); }} />
+      </div>
+      <p className="note" style={{ marginTop: 6 }}>{enabled ? info?.status ?? "Startet …" : "Nur auf diesem Rechner (127.0.0.1), mit eigenem Schlüssel."}</p>
+      <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 10, flexWrap: "wrap" }}>
+        <button className="btn primary" disabled={busy || info?.pluginBundled === false}
+          onClick={async () => { setBusy(true); setMessage(await call("controlInstallPlugin")); setBusy(false); }}>
+          {info?.pluginInstalled ? "Stream-Deck-Plugin neu installieren" : "Stream-Deck-Plugin installieren"}
+        </button>
+        <button className="btn" onClick={() => copy("key", call("controlToken"))}>{copied === "key" ? "Kopiert" : "Schlüssel kopieren"}</button>
+        {info?.pluginInstalled && <span className="small" style={{ color: "var(--done)" }}>Plugin ist installiert</span>}
+      </div>
+      {message && <p className="note">{message}</p>}
+      <p className="note">
+        Mit Plugin: in der Stream-Deck-App die Tagwerk-Aktionen auf Tasten oder (beim Stream Deck +) auf die Drehregler ziehen; der Schlüssel steckt schon im Plugin.
+        Timer, Aufgabe, Pomodoro, Heute, Termin und Musik zeigen den Stand live, die Drehregler auch auf dem Display. Drehen wählt eine andere Aufgabe, Drücken startet sie.
+        Es ist dasselbe Plugin wie auf dem Mac.
+      </p>
+      <h3 style={{ cursor: "pointer" }} onClick={() => setLinks(!links)}>{links ? "▾" : "▸"} Adressen für einzelne Tasten (ohne Plugin)</h3>
+      {links && (
+        <>
+          <p className="note" style={{ marginTop: 0 }}>In der Stream-Deck-App die Aktion „Website“ nehmen, Adresse von hier einfügen und „GET-Anfrage im Hintergrund“ wählen.</p>
+          {CONTROL_ACTIONS.map((a) => (
+            <div key={a.key} className="subtask" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <span style={{ flex: 1 }}>{a.label}</span>
+              <button className="btn small" disabled={!enabled} onClick={() => copy(a.key, call("controlURL", a.key))}>{copied === a.key ? "Kopiert" : "Adresse kopieren"}</button>
+            </div>
+          ))}
+        </>
+      )}
     </>
   );
 }

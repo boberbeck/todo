@@ -6,6 +6,7 @@ on:
   push:
     paths:
       - 'windows/**'
+      - 'StreamDeck/**'
       - '.github/workflows/windows.yml'
   workflow_dispatch:
 
@@ -46,6 +47,11 @@ jobs:
       - name: Claude-Anbindung mit der fertigen App prüfen
         run: |
           node scripts/probe-mcp.mjs release/win-unpacked/Tagwerk.exe release/win-unpacked/resources/app/dist/mcp.js "$env:RUNNER_TEMP/mcp-test.sqlite"
+
+      - name: Stream-Deck-Plugin im Installer
+        run: |
+          if (-not (Test-Path release/win-unpacked/resources/streamdeck/de.tagwerk.sdPlugin/manifest.json)) { throw "Stream-Deck-Plugin fehlt" }
+          Write-Host "Stream-Deck-Plugin ist dabei ✓"
           Get-Item release/Tagwerk-Setup.exe | Select-Object Name, Length
 
       - uses: actions/upload-artifact@v4
