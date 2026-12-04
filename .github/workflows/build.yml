@@ -11,6 +11,8 @@ on:
       - '.claude/**'
       - '**/*.md'
       - 'LICENSE'
+      - 'windows/**'
+      - '.github/workflows/windows.yml'
   workflow_dispatch:
 
 concurrency:

@@ -1,0 +1,191 @@
+import { describe, expect, it } from "vitest";
+import os from "node:os";
+import path from "node:path";
+import fs from "node:fs";
+import * as D from "../src/core/localDate";
+import { makeEntry, makeTask, resolved } from "../src/core/models";
+import { assignLanes, format, rounded, trackedOn, eventIsCovered } from "../src/core/timeMath";
+import * as Timer from "../src/core/timerLogic";
+import { minutesFrom, splitTitle } from "../src/core/durationParser";
+import * as Plan from "../src/core/dayPlan";
+import * as P from "../src/core/pomodoro";
+import * as B from "../src/core/booking";
+import { Store, inspectDatabase } from "../src/core/store";
+import { decodeEntities } from "../src/core/htmlText";
+
+const day = "2026-11-19";
+const at = (h: number, m = 0) => D.at(day, h * 60 + m);
+
+describe("LocalDate", () => {
+  it("rechnet Tage und Wochen", () => {
+    expect(D.addDays("2026-12-31", 1)).toBe("2027-01-01");
+    expect(D.addDays("2026-03-29", 1)).toBe("2026-03-30"); // Zeitumstellung
+    expect(D.startOfWeek("2026-12-06")).toBe("2026-11-30"); // Sonntag → Montag davor
+    expect(D.weekdayShort("2026-12-04")).toBe("Fr");
+    expect(D.parse("2026-13-01")).toBeNull();
+    expect(D.dayOf(at(23, 59))).toBe(day);
+    expect(D.interval(day).end - D.interval(day).start).toBe(86_400_000);
+  });
+});
+
+describe("Zeit", () => {
+  it("rundet und formatiert wie auf dem Mac", () => {
+    expect(rounded(38 * 60_000, 15, "nearest")).toBe(45);
+    expect(rounded(20 * 60_000, 15, "nearest")).toBe(15);
+    expect(rounded(1000, 15, "nearest")).toBe(15);
+    expect(rounded(16 * 60_000, 15, "up")).toBe(30);
+    expect(format(3_909_000, true)).toBe("1:05:09");
+    expect(format(3_909_000)).toBe("1:05");
+  });
+
+  it("zählt Überschneidungen am Tag nur einmal", () => {
+    const entries = [
+      makeEntry({ taskID: "A", start: at(9), end: at(10) }),
+      makeEntry({ taskID: "B", start: at(9, 30), end: at(10, 30) }),
+      makeEntry({ taskID: "C", start: at(23), end: at(23, 59) + 3_600_000 }),
+    ];
+    expect(trackedOn(day, entries, at(23, 59))).toBe(90 * 60_000 + 60 * 60_000);
+  });
+
+  it("legt überlappende Einträge nebeneinander", () => {
+    const lanes = assignLanes([
+      { id: "a", start: 0, end: 10 }, { id: "b", start: 5, end: 15 }, { id: "c", start: 20, end: 30 },
+    ]);
+    expect(lanes.get("a")).toEqual({ index: 0, count: 2 });
+    expect(lanes.get("b")).toEqual({ index: 1, count: 2 });
+    expect(lanes.get("c")).toEqual({ index: 0, count: 1 });
+  });
+
+  it("blendet Termine aus, die erfasste Zeit mit gleichem Titel abdeckt", () => {
+    const event = { id: "e", title: "CoP: AI & Data Science", start: at(13), end: at(14), isAllDay: false, calendarID: "", calendarTitle: "", showsTitle: true };
+    const entries = [makeEntry({ taskID: "T", start: at(13, 3), end: null })];
+    expect(eventIsCovered(event, entries, () => "cop:  ai & data science", at(13, 50))).toBe(true);
+    expect(eventIsCovered(event, entries, () => "Anderes", at(13, 50))).toBe(false);
+  });
+});
+
+describe("Timer", () => {
+  it("startet, stoppt und verwirft Kurzes", () => {
+    const first = Timer.start("A", [], at(9));
+    expect(first.started?.taskID).toBe("A");
+    const entries = [first.started!];
+    const second = Timer.start("B", entries, at(9, 30));
+    expect(second.stopped[0].end).toBe(at(9, 30));
+    expect(Timer.stop([makeEntry({ taskID: "A", start: at(9) })], at(9) + 2000).discarded).toHaveLength(1);
+  });
+
+  it("startet rückwirkend ohne Überschneidung", () => {
+    const done = makeEntry({ taskID: "X", start: at(8), end: at(9, 10) });
+    const change = Timer.startSince("A", [done], at(9), at(9, 30));
+    expect(change.started?.start).toBe(at(9, 10));
+  });
+
+  it("hängt die laufende Zeit um", () => {
+    const run = makeEntry({ taskID: "A", start: at(9) });
+    expect(Timer.reassignRunning("B", [run])?.taskID).toBe("B");
+    expect(Timer.reassignRunning("A", [run])).toBeNull();
+  });
+});
+
+describe("Schätzung im Titel", () => {
+  it("liest 1h30, 45m, 1:15", () => {
+    expect(splitTitle("Angebot schreiben 1h30")).toEqual({ title: "Angebot schreiben", minutes: 90 });
+    expect(splitTitle("Logs prüfen 45m")).toEqual({ title: "Logs prüfen", minutes: 45 });
+    expect(minutesFrom("1:15")).toBe(75);
+    expect(minutesFrom("1,5h")).toBe(90);
+    expect(splitTitle("Version 2")).toEqual({ title: "Version 2", minutes: null });
+  });
+});
+
+describe("Tagesplan", () => {
+  it("zeigt einzeln geplante Unteraufgaben und rollt Offenes weiter", () => {
+    const parent = makeTask({ title: "Migration", plannedDate: "2026-11-18", sortIndex: 1 });
+    const sub = makeTask({ title: "Backup", parentID: parent.id, plannedDate: "2026-11-19", daySortIndex: 2 });
+    const other = makeTask({ title: "Heute", plannedDate: day, sortIndex: 1 });
+    expect(Plan.tasksFor(day, [parent, sub, other]).map((t) => t.title)).toEqual(["Heute", "Backup"]);
+    const rolled = Plan.rollOver([parent, sub, other], day);
+    expect(rolled.find((t) => t.id === parent.id)?.plannedDate).toBe(day);
+    const standing = makeTask({ title: "Orga", isStanding: true });
+    expect(Plan.inbox([standing, makeTask({ title: "Neu" })]).map((t) => t.title)).toEqual(["Neu"]);
+  });
+
+  it("vererbt Ticket und Kunde an Unteraufgaben", () => {
+    const parent = makeTask({ title: "Ticket", source: "ticket", externalID: "1234", externalKey: "998877", customerID: "K" });
+    const sub = makeTask({ title: "Teil", parentID: parent.id });
+    const r = resolved(sub, parent);
+    expect(r.customerID).toBe("K");
+    expect(r.ticketKey).toBe("998877");
+    expect(r.ticketTitle).toBe("Ticket");
+  });
+});
+
+describe("Pomodoro", () => {
+  it("wechselt Arbeit → Pause → bereit", () => {
+    const s = P.DEFAULT_POMODORO;
+    let state = P.startWork(null, "A", 0);
+    expect(P.advance(state, s, 24 * 60_000)).toBeNull();
+    state = P.advance(state, s, 25 * 60_000)!;
+    expect(state.phase).toBe("shortBreak");
+    state = P.advance(state, s, 30 * 60_000)!;
+    expect(state.phase).toBe("ready");
+    expect(P.clock(61_000)).toBe("1:01");
+  });
+});
+
+describe("Tagesabschluss", () => {
+  const rules = { roundingStep: 15, roundingMode: "nearest" as const };
+  it("rundet, fasst Unteraufgaben am Ticket zusammen und findet offene Tage", () => {
+    const ticket = makeTask({ title: "VPN-Störung", source: "ticket", externalID: "1234", externalKey: "998877", workDescription: "Logs geprüft" });
+    const sub = makeTask({ title: "Firewall", parentID: ticket.id, workDescription: "Regel ergänzt" });
+    const todo = makeTask({ title: "Angebot" });
+    const entries = [
+      makeEntry({ taskID: ticket.id, start: at(9), end: at(9, 20) }),
+      makeEntry({ taskID: sub.id, start: at(10), end: at(10, 18) }),
+      makeEntry({ taskID: todo.id, start: at(8), end: at(8, 50) }),
+    ];
+    const lines = B.lines(day, [ticket, sub, todo], entries, [], rules, at(18));
+    expect(lines).toHaveLength(2);
+    const combined = lines.find((l) => l.parts.length > 1)!;
+    expect(combined.minutes).toBe(45);
+    expect(B.worklogDescription(combined)).toBe("Logs geprüft\n• Firewall: Regel ergänzt");
+    expect(B.worklogHTML("a < b\nzwei")).toBe("a &lt; b<br>zwei");
+    const prepared = B.prepare(combined, undefined, at(18));
+    expect(prepared[0].ticketKey).toBe("998877");
+    const open = B.openDays("2026-11-20", [ticket, sub, todo], entries, [], rules, at(18));
+    expect(open).toEqual([{ day, openLines: 1, minutes: 45 }]);
+    const sent = B.confirmed(prepared[0], "WL-1", at(18));
+    expect(B.openDays("2026-11-20", [ticket, sub, todo], entries, [sent], rules, at(18))).toEqual([]);
+    expect(B.dayListText(lines, {}, () => null).split("\n")[0]).toBe("Datum\tAufgabe\tKunde\tTicket\tStunden\tBeschreibung");
+  });
+
+  it("wartet nach Fehlern immer länger", () => {
+    expect(B.retryDelayMs(1)).toBe(30_000);
+    expect(B.retryDelayMs(20)).toBe(3_600_000);
+  });
+});
+
+describe("Datenbank", () => {
+  it("legt die Mac-Tabellen an, speichert und lädt", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tagwerk-"));
+    const file = path.join(dir, "tagwerk.sqlite");
+    const store = new Store(file);
+    expect(store.version).toBe(14);
+    const task = makeTask({ title: "Test", plannedDate: day, estimateMinutes: 30, isStanding: false });
+    store.saveTask(task);
+    store.saveTask({ ...task, title: "Geändert" });
+    store.saveEntry(makeEntry({ taskID: task.id, start: at(9), end: at(9, 30) }));
+    const loaded = store.load();
+    expect(loaded.tasks).toHaveLength(1);
+    expect(loaded.tasks[0].title).toBe("Geändert");
+    expect(loaded.tasks[0].createdAt).toBe(task.createdAt);
+    expect(loaded.entries[0].end).toBe(at(9, 30));
+    store.deleteTask(task.id);
+    expect(store.load().entries).toHaveLength(0);
+    store.close();
+    expect(inspectDatabase(file)).toMatchObject({ ok: true, version: 14 });
+  });
+
+  it("entschlüsselt HTML-Zeichen", () => {
+    expect(decodeEntities("Kunde &amp; Partner &#228;")).toBe("Kunde & Partner ä");
+  });
+});
