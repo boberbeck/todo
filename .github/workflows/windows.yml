@@ -1,0 +1,83 @@
+# Tagwerk für Windows: baut den Installer (Tagwerk-Setup.exe) und legt ihn als Release „aktuell-windows“ ab.
+# Die Mac-App baut build.yml; beide laufen getrennt.
+name: Windows
+
+on:
+  push:
+    paths:
+      - 'windows/**'
+      - '.github/workflows/windows.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: windows/package-lock.json
+
+      - name: Abhängigkeiten
+        run: npm ci
+
+      - name: Typen prüfen
+        run: npm run typecheck
+
+      - name: Tests
+        run: npm test
+
+      - name: Installer bauen
+        run: npm run dist
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+
+      # Claude startet den MCP-Server als „Tagwerk.exe dist/mcp.js“ mit ELECTRON_RUN_AS_NODE=1 – genau so prüfen
+      - name: Claude-Anbindung mit der fertigen App prüfen
+        shell: pwsh
+        run: |
+          $exe = "release/win-unpacked/Tagwerk.exe"
+          $script = "release/win-unpacked/resources/app/dist/mcp.js"
+          $env:ELECTRON_RUN_AS_NODE = "1"
+          $env:TAGWERK_DB = "$env:RUNNER_TEMP/mcp-test.sqlite"
+          $lines = @(
+            '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}',
+            '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"aufgabe_anlegen","arguments":{"titel":"Test aus CI 30m","datum":"heute"}}}',
+            '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"tagesuebersicht","arguments":{}}}'
+          )
+          $out = ($lines -join "`n") | & $exe $script
+          $out
+          if (-not ($out -match "Test aus CI")) { Write-Error "MCP-Antwort fehlt"; exit 1 }
+          Get-Item release/Tagwerk-Setup.exe | Select-Object Name, Length
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Tagwerk-Windows
+          path: windows/release/Tagwerk-Setup.exe
+
+      - name: Release „aktuell-windows“ aktualisieren
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NOTES="Tagwerk für Windows, automatisch gebaut aus ${GITHUB_REF_NAME} (${GITHUB_SHA::7}) am $(date -u '+%d.%m.%Y %H:%M') UTC.
+
+          Installieren: Tagwerk-Setup.exe laden und starten. Windows SmartScreen warnt, weil der Installer nicht signiert ist:
+          „Weitere Informationen“ › „Trotzdem ausführen“. Daten liegen unter %APPDATA%\\Tagwerk.
+          Mac-Daten übernehmen: Einstellungen › Daten › „Datenbank wählen …“."
+          for id in $(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.tag_name == "aktuell-windows") | .id'); do
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id" >/dev/null 2>&1 || true
+          done
+          gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/aktuell-windows" >/dev/null 2>&1 || true
+          gh release create aktuell-windows release/Tagwerk-Setup.exe \
+            --title "Tagwerk für Windows – aktueller Stand" --notes "$NOTES" --target "$GITHUB_SHA" --prerelease

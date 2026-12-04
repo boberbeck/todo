@@ -1,0 +1,308 @@
+// Einstellungen: Allgemein, Fokus & Pomodoro, ManageEngine, Claude, Daten (Mac-Daten übernehmen), Protokoll.
+import { useEffect, useState } from "react";
+import { AUTH_LABEL, KNOWN_WORKLOG_TYPES, type AuthKind, type Technician } from "../../core/manageEngine";
+import { formatMinutes } from "../../core/timeMath";
+import type { Settings as S } from "../../shared/settings";
+import type { AppState } from "../../shared/state";
+import { call } from "../api";
+import { Switch } from "../components/common";
+import { RADIO_STATIONS } from "./Focus";
+
+const TABS = ["Allgemein", "Fokus", "ManageEngine", "Claude", "Daten", "Protokoll"] as const;
+type Tab = (typeof TABS)[number];
+
+const minutesToTime = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+const timeToMinutes = (t: string) => {
+  const [h, m] = t.split(":").map(Number);
+  return (h || 0) * 60 + (m || 0);
+};
+
+export function Settings({ state }: { state: AppState }) {
+  const [tab, setTab] = useState<Tab>("Allgemein");
+  const s = state.settings;
+  const set = (patch: Partial<S>) => call("updateSettings", patch);
+  return (
+    <div className="settings">
+      <div className="settings-nav">
+        {TABS.map((t) => <button key={t} className={tab === t ? "active" : ""} onClick={() => setTab(t)}>{t}</button>)}
+        <span className="spacer" />
+        <div className="faint small" style={{ padding: "0 12px" }}>Tagwerk {state.version} für Windows</div>
+      </div>
+      <div className="settings-body">
+        {tab === "Allgemein" && <General s={s} set={set} />}
+        {tab === "Fokus" && <FocusSettings s={s} set={set} />}
+        {tab === "ManageEngine" && <ManageEngine state={state} set={set} />}
+        {tab === "Claude" && <ClaudeSettings state={state} />}
+        {tab === "Daten" && <Data state={state} />}
+        {tab === "Protokoll" && <Log />}
+      </div>
+    </div>
+  );
+}
+
+function General({ s, set }: { s: S; set: (p: Partial<S>) => void }) {
+  const [autoStart, setAutoStart] = useState(false);
+  useEffect(() => { void call("autoStart").then((v) => setAutoStart(!!v)); }, []);
+  return (
+    <>
+      <h3>Arbeitstag</h3>
+      <div className="form">
+        <span className="lbl">Arbeitszeit</span>
+        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <input className="field" type="time" style={{ maxWidth: 130 }} value={minutesToTime(s.workdayStart)} onChange={(e) => set({ workdayStart: timeToMinutes(e.target.value) })} />
+          bis
+          <input className="field" type="time" style={{ maxWidth: 130 }} value={minutesToTime(s.workdayEnd)} onChange={(e) => set({ workdayEnd: timeToMinutes(e.target.value) })} />
+        </div>
+        <span className="lbl">Tagesziel Fokuszeit</span>
+        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <input className="field" type="number" min={30} max={720} step={15} style={{ maxWidth: 110 }} value={s.focusGoalMinutes} onChange={(e) => set({ focusGoalMinutes: Number(e.target.value) || 360 })} />
+          <span className="muted">Minuten ({formatMinutes(s.focusGoalMinutes)} h)</span>
+        </div>
+        <span className="lbl">Runden im Tagesabschluss</span>
+        <div style={{ display: "flex", gap: 8 }}>
+          <select className="field" style={{ maxWidth: 140 }} value={s.roundingStep} onChange={(e) => set({ roundingStep: Number(e.target.value) })}>
+            {[5, 6, 10, 15, 30].map((v) => <option key={v} value={v}>{v} Minuten</option>)}
+          </select>
+          <select className="field" style={{ maxWidth: 200 }} value={s.roundingMode} onChange={(e) => set({ roundingMode: e.target.value as S["roundingMode"] })}>
+            <option value="nearest">kaufmännisch</option>
+            <option value="up">immer aufrunden</option>
+          </select>
+        </div>
+        <span className="lbl">Leerlauf nachfragen nach</span>
+        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <input className="field" type="number" min={3} max={60} style={{ maxWidth: 90 }} value={s.idleMinutes} onChange={(e) => set({ idleMinutes: Number(e.target.value) || 10 })} />
+          <span className="muted">Minuten ohne Eingabe bei laufendem Timer</span>
+        </div>
+      </div>
+      <h3>Windows</h3>
+      <div className="form">
+        <span className="lbl">Schnell erfassen</span>
+        <input className="field" style={{ maxWidth: 240 }} value={s.quickCaptureShortcut} onChange={(e) => set({ quickCaptureShortcut: e.target.value })} />
+        <span className="lbl">Schließen lässt Tagwerk im Infobereich</span>
+        <Switch on={s.closeToTray} onChange={(v) => set({ closeToTray: v })} />
+        <span className="lbl">Mit Windows starten</span>
+        <Switch on={autoStart} onChange={(v) => { setAutoStart(v); void call("setAutoStart", v); }} />
+      </div>
+      <p className="note">Das Kürzel öffnet von überall ein kleines Fenster für neue Aufgaben, z. B. „Control+Alt+Space“. Im Infobereich der Taskleiste (unten rechts) zeigt Tagwerk die laufende Zeit; ein Klick öffnet das Fenster, ein Rechtsklick das Menü mit Stoppen, Mittagspause und anderen Aufgaben.</p>
+    </>
+  );
+}
+
+function FocusSettings({ s, set }: { s: S; set: (p: Partial<S>) => void }) {
+  return (
+    <>
+      <h3>Pomodoro</h3>
+      <div className="form">
+        <span className="lbl">Pomodoro mit jedem Timer</span>
+        <Switch on={s.pomodoroEnabled} onChange={(v) => set({ pomodoroEnabled: v })} />
+        <span className="lbl">Arbeiten</span>
+        <input className="field" type="number" min={5} max={90} step={5} style={{ maxWidth: 100 }} value={s.pomodoroWork} onChange={(e) => set({ pomodoroWork: Number(e.target.value) || 25 })} />
+        <span className="lbl">Kurze Pause</span>
+        <input className="field" type="number" min={1} max={30} style={{ maxWidth: 100 }} value={s.pomodoroShortBreak} onChange={(e) => set({ pomodoroShortBreak: Number(e.target.value) || 5 })} />
+        <span className="lbl">Lange Pause</span>
+        <input className="field" type="number" min={5} max={60} step={5} style={{ maxWidth: 100 }} value={s.pomodoroLongBreak} onChange={(e) => set({ pomodoroLongBreak: Number(e.target.value) || 15 })} />
+        <span className="lbl">Lange Pause nach</span>
+        <input className="field" type="number" min={2} max={8} style={{ maxWidth: 100 }} value={s.pomodoroRounds} onChange={(e) => set({ pomodoroRounds: Number(e.target.value) || 4 })} />
+        <span className="lbl">Nach der Pause von selbst weiter</span>
+        <Switch on={s.pomodoroAutoContinue} onChange={(v) => set({ pomodoroAutoContinue: v })} />
+        <span className="lbl">Lautstärke des Gongs</span>
+        <input type="range" min={0} max={1} step={0.05} value={s.pomodoroVolume} onChange={(e) => set({ pomodoroVolume: Number(e.target.value) })} style={{ maxWidth: 220 }} />
+      </div>
+      <h3>Musik im Fokus</h3>
+      <div className="form">
+        <span className="lbl">Quelle</span>
+        <select className="field" style={{ maxWidth: 220 }} value={s.musicSource} onChange={(e) => set({ musicSource: e.target.value as S["musicSource"] })}>
+          <option value="none">Keine Musik</option>
+          <option value="spotify">Spotify</option>
+          <option value="radio">Internetradio</option>
+        </select>
+        {s.musicSource === "spotify" && (
+          <>
+            <span className="lbl">Spotify-Link</span>
+            <input className="field" placeholder="https://open.spotify.com/playlist/…" value={s.spotifyLink} onChange={(e) => set({ spotifyLink: e.target.value })} />
+          </>
+        )}
+        {s.musicSource === "radio" && (
+          <>
+            <span className="lbl">Sender</span>
+            <select className="field" style={{ maxWidth: 360 }} value={s.radioStation} onChange={(e) => set({ radioStation: e.target.value })}>
+              {RADIO_STATIONS.map((r) => <option key={r.id} value={r.id}>{r.name} · {r.detail}</option>)}
+            </select>
+          </>
+        )}
+        <span className="lbl">Mit dem Timer abspielen</span>
+        <Switch on={s.musicAutoPlay} onChange={(v) => set({ musicAutoPlay: v })} />
+        <span className="lbl">Mit dem Timer anhalten</span>
+        <Switch on={s.musicPauseWithTimer} onChange={(v) => set({ musicPauseWithTimer: v })} />
+      </div>
+      <p className="note">
+        Spotify: In der Spotify-App bei einer Playlist, einem Album oder Podcast „Teilen › Link kopieren“ und hier einfügen. Tagwerk öffnet ihn in der Spotify-App
+        und steuert Wiedergabe, Pause und nächsten Titel über die Windows-Mediensteuerung; der laufende Titel steht im Fokus. Spielte Spotify gerade etwas anderes,
+        öffnet Tagwerk die Playlist; falls Spotify dann noch den alten Titel spielt, einmal in Spotify auf die Playlist ▶ klicken. Internetradio: werbefreie Sender
+        von SomaFM, überwiegend ohne Gesang.
+      </p>
+    </>
+  );
+}
+
+function ManageEngine({ state, set }: { state: AppState; set: (p: Partial<S>) => void }) {
+  const s = state.settings;
+  const [token, setToken] = useState("");
+  const [check, setCheck] = useState<{ ok: boolean; message: string; technicians: Technician[] } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [search, setSearch] = useState("");
+  const [found, setFound] = useState<Technician[] | null>(null);
+  return (
+    <>
+      <h3>Zugang</h3>
+      <div className="form">
+        <span className="lbl">Adresse</span>
+        <input className="field" placeholder="https://helpdesk.firma.de" value={s.meBaseURL} onChange={(e) => set({ meBaseURL: e.target.value })} />
+        <span className="lbl">Anmeldung</span>
+        <select className="field" style={{ maxWidth: 300 }} value={s.meAuthKind} onChange={(e) => set({ meAuthKind: e.target.value as AuthKind })}>
+          {(Object.keys(AUTH_LABEL) as AuthKind[]).map((k) => <option key={k} value={k}>{AUTH_LABEL[k]}</option>)}
+        </select>
+        <span className="lbl">API-Schlüssel</span>
+        <div style={{ display: "flex", gap: 8 }}>
+          <input className="field" type="password" placeholder={state.hasMEToken ? "gespeichert (zum Ändern neu eingeben)" : "aus ServiceDesk Plus › Profil › API-Schlüssel"} value={token} onChange={(e) => setToken(e.target.value)} />
+          <button className="btn" disabled={!token.trim()} onClick={() => { void call("setMEToken", token); setToken(""); }}>Sichern</button>
+          {state.hasMEToken && <button className="btn ghost" onClick={() => call("setMEToken", "")}>Entfernen</button>}
+        </div>
+        <span className="lbl">Techniker-ID</span>
+        <input className="field mono" style={{ maxWidth: 160 }} placeholder="z. B. 1234" value={s.meTechnicianID} onChange={(e) => set({ meTechnicianID: e.target.value })} />
+        <span className="lbl">Techniker suchen</span>
+        <div style={{ display: "flex", gap: 8 }}>
+          <input className="field" placeholder="Name, Login oder Mail" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <button className="btn" disabled={!state.hasMEToken || !search.trim()} onClick={async () => {
+            const result = await call("searchTechnicians", search);
+            setFound(result?.technicians ?? []);
+            if (result?.error) setCheck({ ok: false, message: result.error, technicians: [] });
+          }}>Suchen</button>
+        </div>
+      </div>
+      {found && (
+        <div style={{ margin: "8px 0 0 236px" }}>
+          {found.length === 0 && <div className="faint small">Kein Techniker gefunden.</div>}
+          {found.map((t) => (
+            <div key={t.id} className="subtask" style={{ cursor: "pointer" }} onClick={() => { set({ meTechnicianID: t.id }); setFound(null); }}>
+              <span className="mono">{t.id}</span><span style={{ flex: 1 }}>{t.name}</span><span className="faint small">{t.email}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      <p className="note">Der API-Schlüssel liegt verschlüsselt auf diesem Rechner (Windows-Datenschutz) und geht nur an deine ManageEngine-Adresse. Die Techniker-ID ist eine Zahl, nicht der Anmeldename.</p>
+      <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 10 }}>
+        <button className="btn" disabled={busy || !s.meBaseURL || !state.hasMEToken} onClick={async () => { setBusy(true); setCheck(await call("testManageEngine")); setBusy(false); }}>
+          {busy ? "Prüft …" : "Verbindung testen"}
+        </button>
+        <button className="btn" disabled={!state.meReady || state.isSyncingTickets} onClick={() => call("importTickets")}>
+          {state.isSyncingTickets ? "Lädt …" : "Tickets jetzt abrufen"}
+        </button>
+        {check && <span className="small" style={{ color: check.ok ? "var(--done)" : "var(--danger)" }}>{check.message}</span>}
+      </div>
+      {check?.technicians.length ? (
+        <div style={{ marginTop: 8 }}>
+          {check.technicians.map((t) => (
+            <div key={t.id} className="subtask" style={{ cursor: "pointer" }} onClick={() => set({ meTechnicianID: t.id })}>
+              <span className="mono">{t.id}</span><span style={{ flex: 1 }}>{t.name}</span><span className="faint small">als Techniker-ID übernehmen</span>
+            </div>
+          ))}
+        </div>
+      ) : null}
+      {state.ticketSyncDetail && <p className="note">{state.ticketSyncDetail}</p>}
+      <h3>Tickets und Worklogs</h3>
+      <div className="form">
+        <span className="lbl">Neue Tickets alle 5 Minuten abrufen</span>
+        <Switch on={s.meAutoFetch} onChange={(v) => set({ meAutoFetch: v })} />
+        <span className="lbl">Work Log Type (Standard)</span>
+        <select className="field" style={{ maxWidth: 360 }} value={s.defaultWorklogType} onChange={(e) => set({ defaultWorklogType: e.target.value })}>
+          {KNOWN_WORKLOG_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+        </select>
+        <span className="lbl">An nicht gesendete Worklogs erinnern</span>
+        <Switch on={s.remindOpenWorklogs} onChange={(v) => set({ remindOpenWorklogs: v, ...(v ? { ignoredOpenDays: [] } : {}) })} />
+      </div>
+      <p className="note">Die Erinnerung steht auf Start, wenn an einem der letzten 14 Tage Zeit auf Tickets nicht gesendet wurde. „Ignorieren“ blendet sie für diese Tage aus; Einschalten hier holt ignorierte Tage zurück.</p>
+    </>
+  );
+}
+
+function ClaudeSettings({ state }: { state: AppState }) {
+  const [message, setMessage] = useState<string | null>(null);
+  const [snippet, setSnippet] = useState("");
+  const [command, setCommand] = useState("");
+  const [file, setFile] = useState("");
+  useEffect(() => {
+    void call("claudeSnippet").then((v) => setSnippet(v ?? ""));
+    void call("claudeCodeCommand").then((v) => setCommand(v ?? ""));
+    void call("claudeConfigFile").then((v) => setFile(v ?? ""));
+  }, []);
+  return (
+    <>
+      <h3>Claude Desktop</h3>
+      <p className="note" style={{ marginTop: 0 }}>
+        Mit der Anbindung kann Claude deine Aufgaben, Timer und Zeiten lesen und ändern (MCP), z. B. „Leg mir für morgen ‚Angebot schreiben 1h‘ an“ oder
+        „Was steht im Tagesabschluss?“. Gebucht wird weiter nur in Tagwerk.
+      </p>
+      <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+        <button className="btn primary" onClick={async () => { const r = await call("claudeInstall"); setMessage(r?.message ?? null); }}>
+          {state.claudeConfigured ? "Neu eintragen" : "Bei Claude Desktop eintragen"}
+        </button>
+        <span className="small" style={{ color: state.claudeConfigured ? "var(--done)" : "var(--tertiary)" }}>{state.claudeConfigured ? "Eingetragen" : "Noch nicht eingetragen"}</span>
+      </div>
+      {message && <p className="note">{message}</p>}
+      <p className="note">Datei: {file}</p>
+      <h3>Von Hand</h3>
+      <div className="codebox">{snippet}</div>
+      <button className="btn small" style={{ marginTop: 6 }} onClick={() => call("copy", snippet)}>Eintrag kopieren</button>
+      <h3>Claude Code</h3>
+      <div className="codebox">{command}</div>
+      <button className="btn small" style={{ marginTop: 6 }} onClick={() => call("copy", command)}>Befehl kopieren</button>
+    </>
+  );
+}
+
+function Data({ state }: { state: AppState }) {
+  const [message, setMessage] = useState<string | null>(null);
+  return (
+    <>
+      <h3>Mac-Daten übernehmen</h3>
+      <p className="note" style={{ marginTop: 0 }}>
+        Auf dem Mac liegt die Datenbank unter <b>~/Library/Application Support/Tagwerk/tagwerk.sqlite</b> (im Finder: Gehe zu › Gehe zum Ordner …).
+        Tagwerk auf dem Mac vorher beenden, die Datei auf diesen Rechner kopieren (USB-Stick, OneDrive, Mail an dich) und hier auswählen.
+        Danach sind alle Aufgaben, Kunden, Zeiten und Buchungen vom Mac hier; ab dann laufen beide getrennt. Die bisherigen Daten dieses Rechners werden vorher gesichert.
+      </p>
+      <button className="btn primary" onClick={async () => {
+        const file = await call("chooseDatabase");
+        if (!file) return;
+        if (!confirm("Die Daten dieses Rechners durch die gewählte Datenbank ersetzen? (Eine Sicherung wird vorher angelegt.)")) return;
+        const result = await call("importDatabase", file);
+        setMessage(result?.message ?? null);
+      }}>Datenbank wählen …</button>
+      {message && <p className="note">{message}</p>}
+      <h3>Daten und Sicherung</h3>
+      <div className="form">
+        <span className="lbl">Datenbank</span>
+        <span className="small mono muted" style={{ wordBreak: "break-all" }}>{state.dataFile}</span>
+        <span className="lbl">Ordner</span>
+        <div><button className="btn small" onClick={() => call("openDataFolder")}>Im Explorer öffnen</button></div>
+        <span className="lbl">Sicherung</span>
+        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <button className="btn small" onClick={async () => setMessage(`Gesichert in ${await call("backupNow")}`)}>Jetzt sichern</button>
+          <span className="faint small">Täglich automatisch, die letzten 14 bleiben.</span>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function Log() {
+  const [text, setText] = useState("");
+  useEffect(() => { void call("log").then((v) => setText(v ?? "")); }, []);
+  return (
+    <>
+      <h3>Protokoll</h3>
+      <div className="codebox" style={{ maxHeight: 520 }}>{text || "Noch keine Einträge."}</div>
+      <button className="btn small" style={{ marginTop: 6 }} onClick={() => call("copy", text)}>Kopieren</button>
+    </>
+  );
+}

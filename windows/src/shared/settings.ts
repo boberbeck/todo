@@ -30,6 +30,11 @@ export interface Settings {
   closeToTray: boolean;
   lastBackupDay: string | null;
   reflections: Record<string, string>;
+  musicSource: "none" | "spotify" | "radio";
+  spotifyLink: string;
+  radioStation: string;
+  musicAutoPlay: boolean;
+  musicPauseWithTimer: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -60,6 +65,11 @@ export const DEFAULT_SETTINGS: Settings = {
   closeToTray: true,
   lastBackupDay: null,
   reflections: {},
+  musicSource: "none",
+  spotifyLink: "",
+  radioStation: "dronezone",
+  musicAutoPlay: true,
+  musicPauseWithTimer: true,
 };
 
 export const CUSTOMER_COLORS = ["#7a95c8", "#c9a55a", "#7faf8a", "#9a8cc4", "#c58a9b", "#6aafb0", "#b9836b", "#9da66a"];

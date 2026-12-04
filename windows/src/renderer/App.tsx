@@ -1,0 +1,124 @@
+// Aufbau des Fensters: oben die Leiste mit Start, Fokus, Tag abschließen, Kunden, Einstellungen und dem Timer.
+import { useEffect, useState } from "react";
+import { format } from "../core/timeMath";
+import { running } from "../core/timerLogic";
+import type { UUID } from "../core/models";
+import { bridge, call, useAppState, useNow } from "./api";
+import { chime } from "./chime";
+import { Dialog, Icon } from "./components/common";
+import { LogTimeDialog, TaskDetail, TicketDialog } from "./components/dialogs";
+import type { TaskActions } from "./components/tasks";
+import { Capture } from "./views/Capture";
+import { Customers } from "./views/Customers";
+import { DayClose } from "./views/DayClose";
+import { Focus } from "./views/Focus";
+import { Settings } from "./views/Settings";
+import { Start } from "./views/Start";
+
+const NAV: { route: string; label: string }[] = [
+  { route: "/", label: "Start" },
+  { route: "/focus", label: "Fokus" },
+  { route: "/close", label: "Tag abschließen" },
+  { route: "/customers", label: "Kunden" },
+  { route: "/settings", label: "Einstellungen" },
+];
+
+function useRoute(): [string, (r: string) => void] {
+  const read = () => window.location.hash.replace(/^#/, "") || "/";
+  const [route, setRoute] = useState(read);
+  useEffect(() => {
+    const onHash = () => setRoute(read());
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+  return [route, (r: string) => { window.location.hash = r; }];
+}
+
+export function App() {
+  const state = useAppState();
+  const now = useNow();
+  const [route, go] = useRoute();
+  const [detail, setDetail] = useState<UUID | null>(null);
+  const [ticket, setTicket] = useState<UUID | null>(null);
+  const [logTime, setLogTime] = useState<{ taskID: UUID | null } | null>(null);
+  const volume = state?.settings.pomodoroVolume ?? 0.8;
+
+  useEffect(() => bridge.onNavigate((r) => go(r)), []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => bridge.onChime((kind) => chime(kind, volume)), [volume]);
+  useEffect(() => {
+    if (!state?.toast) return;
+    const id = setTimeout(() => call("dismissToast"), 4000);
+    return () => clearTimeout(id);
+  }, [state?.toast?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.ctrlKey && e.key === "1") go("/");
+      if (e.ctrlKey && e.key === "2") go("/focus");
+      if (e.ctrlKey && e.altKey && e.key.toLowerCase() === "t") setLogTime({ taskID: null });
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (route === "/capture") return <Capture />;
+  if (!state) return <div className="app" style={{ display: "grid", placeItems: "center" }}><span className="muted">Lädt …</span></div>;
+
+  const actions: TaskActions = {
+    open: (id) => setDetail(id),
+    assignTicket: (id) => setTicket(id),
+    logTime: (id) => setLogTime({ taskID: id }),
+  };
+  const run = running(state.data.entries);
+  const runTask = run ? state.data.tasks.find((t) => t.id === run.taskID) : undefined;
+  const onBreak = state.data.breaks.find((b) => b.end === null);
+  const base = "/" + route.split("/")[1];
+
+  return (
+    <div className="app">
+      <div className="topbar">
+        <div className="brand"><span style={{ color: "var(--accent)" }}><Icon name="sun" size={20} /></span>Tagwerk</div>
+        <div className="nav">
+          {NAV.map((n) => <button key={n.route} className={base === n.route || (n.route === "/" && route === "/") ? "active" : ""} onClick={() => go(n.route)}>{n.label}</button>)}
+        </div>
+        <span className="spacer" />
+        {onBreak ? (
+          <div className="timerpill break">
+            <Icon name="cup" size={15} /><span className="title">Mittagspause</span>
+            <span className="time">{format(now - onBreak.start, true)}</span>
+            <button className="btn small" onClick={() => call("endBreak", true)}>Weiter</button>
+          </div>
+        ) : run ? (
+          <div className="timerpill" onContextMenu={(e) => { e.preventDefault(); go("/focus"); }}>
+            <span className="title" title={runTask?.title}>{runTask?.title ?? "Läuft"}</span>
+            <span className="time">{format(now - run.start, true)}</span>
+            <button className="icon-btn" title="Mittagspause" onClick={() => call("startBreak")}><Icon name="cup" size={15} /></button>
+            <button className="icon-btn accent" title="Stoppen" onClick={() => call("stopTimer")}><Icon name="stop" size={15} /></button>
+          </div>
+        ) : (
+          <button className="btn small ghost" onClick={() => call("toggleTimerForFocus")}><Icon name="play" size={13} /> Fokus-Aufgabe starten</button>
+        )}
+      </div>
+      <div className="main">
+        {base === "/" && <Start state={state} now={now} actions={actions} go={go} />}
+        {base === "/focus" && <Focus state={state} now={now} actions={actions} />}
+        {base === "/close" && <DayClose state={state} now={now} initialDay={route.split("/")[2]} onOpen={actions.open} />}
+        {base === "/customers" && <Customers state={state} now={now} />}
+        {base === "/settings" && <Settings state={state} />}
+      </div>
+      {detail && <TaskDetail state={state} id={detail} onClose={() => setDetail(null)} onTicket={(id) => setTicket(id)} onLogTime={(id) => setLogTime({ taskID: id })} />}
+      {ticket && <TicketDialog state={state} taskID={ticket} onClose={() => setTicket(null)} />}
+      {logTime && <LogTimeDialog state={state} taskID={logTime.taskID} onClose={() => setLogTime(null)} />}
+      {state.idlePrompt && (
+        <Dialog title="Du warst weg" onClose={() => call("resolveIdle", "keep")} width={480}>
+          <p>Seit {new Date(state.idlePrompt.since).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })} kam keine Eingabe ({state.idlePrompt.minutes} Minuten). Der Timer lief weiter.</p>
+          <div className="dialog-actions">
+            <button className="btn" onClick={() => call("resolveIdle", "discard")}>Zeit abziehen</button>
+            {state.idlePrompt.minutes >= 20 && <button className="btn" onClick={() => call("resolveIdle", "break")}>Als Mittagspause eintragen</button>}
+            <button className="btn primary" onClick={() => call("resolveIdle", "keep")}>Zeit behalten</button>
+          </div>
+        </Dialog>
+      )}
+      {state.toast && <div className="toast">{state.toast.text}</div>}
+    </div>
+  );
+}

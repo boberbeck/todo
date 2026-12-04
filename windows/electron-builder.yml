@@ -1,0 +1,29 @@
+# Installer für Windows (NSIS, .exe). Ohne asar, damit Claude den MCP-Server (dist/mcp.js) direkt starten kann.
+appId: de.tagwerk.windows
+productName: Tagwerk
+copyright: Tagwerk
+asar: false
+directories:
+  output: release
+  buildResources: assets
+files:
+  - dist/**
+  - assets/**
+  - package.json
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  icon: assets/icon.png
+  artifactName: Tagwerk-Setup.${ext}
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Tagwerk
+  runAfterFinish: true
+  deleteAppDataOnUninstall: false
+npmRebuild: true
+publish: null
