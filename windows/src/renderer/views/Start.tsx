@@ -10,6 +10,7 @@ import type { AppState } from "../../shared/state";
 import { call } from "../api";
 import { Icon } from "../components/common";
 import { AbsenceDialog } from "../components/dialogs";
+import { visibleEvents } from "../components/events";
 import { AddTaskField, DayTaskList, TaskRow, type TaskActions } from "../components/tasks";
 
 export function Start({ state, now, actions, go }: { state: AppState; now: number; actions: TaskActions; go: (route: string) => void }) {
@@ -116,7 +117,10 @@ export function Start({ state, now, actions, go }: { state: AppState; now: numbe
           </div>
           {showInbox && (
             <>
-              <AddTaskField placeholder="In den Eingang ↵" onAdd={(title) => call("addTask", title, {})} />
+              <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                <div style={{ flex: 1 }}><AddTaskField placeholder="In den Eingang ↵" onAdd={(title) => call("addTask", title, {})} /></div>
+                <button className="btn small" title="Die in Outlook ausgewählte Mail als Aufgabe übernehmen (klassisches Outlook)" onClick={() => call("importSelectedMails", false)}>Mail aus Outlook</button>
+              </div>
               <div className="tasklist">
                 {inbox.map((t) => <TaskRow key={t.id} state={state} task={t} now={now} actions={actions} goFocus={goFocus} />)}
               </div>
@@ -150,6 +154,7 @@ export function DayCalendar({ state, day, now, onOpen }: { state: AppState; day:
   const entries = data.entries.filter((e) => e.start < span.end && (e.end ?? now) > span.start);
   const scheduled = Plan.tasksFor(day, data.tasks).filter((t) => t.scheduledStart && !isDone(t));
   const breaks = data.breaks.filter((b) => b.start < span.end && (b.end ?? now) > span.start);
+  const events = visibleEvents(state, day, now);
   const height = (last - first) * hourHeight;
   const colorOf = (taskID: UUID | null) => {
     const task = data.tasks.find((t) => t.id === taskID);
@@ -164,6 +169,14 @@ export function DayCalendar({ state, day, now, onOpen }: { state: AppState; day:
       ))}
       {breaks.map((b) => (
         <div key={b.id} className="block break" style={{ top: y(b.start), height: Math.max(14, y(b.end ?? now) - y(b.start)), left: 46, right: 6 }}>Mittagspause</div>
+      ))}
+      {events.map((e) => (
+        <div key={e.id} className="block event" title={`${e.showsTitle ? e.title : "belegt"} · Doppelklick: als Zeit übernehmen`}
+          style={{ top: y(Math.max(e.start, span.start)), height: Math.max(16, y(Math.min(e.end, span.end)) - y(Math.max(e.start, span.start))), left: 46, right: 6 }}
+          onDoubleClick={() => { if (e.end <= now && confirm(`„${e.showsTitle ? e.title : "Termin"}“ als erfasste Zeit übernehmen?`)) void call("logEvent", e.id); }}>
+          {e.showsTitle ? e.title || "Termin" : "belegt"}
+          <div className="faint" style={{ fontSize: 11 }}>{new Date(e.start).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}–{new Date(e.end).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}</div>
+        </div>
       ))}
       {scheduled.map((t) => {
         const interval = scheduledInterval(t)!;

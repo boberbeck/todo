@@ -37,6 +37,10 @@ export interface Settings {
   musicPauseWithTimer: boolean;
   updateAuto: boolean;
   updateAutoInstall: boolean;
+  outlookCalendar: boolean;
+  outlookStartIfClosed: boolean;
+  outlookFlaggedImport: boolean;
+  importedMailIDs: string[];
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -74,6 +78,10 @@ export const DEFAULT_SETTINGS: Settings = {
   musicPauseWithTimer: true,
   updateAuto: true,
   updateAutoInstall: true,
+  outlookCalendar: false,
+  outlookStartIfClosed: false,
+  outlookFlaggedImport: false,
+  importedMailIDs: [],
 };
 
 export const CUSTOMER_COLORS = ["#7a95c8", "#c9a55a", "#7faf8a", "#9a8cc4", "#c58a9b", "#6aafb0", "#b9836b", "#9da66a"];

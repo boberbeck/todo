@@ -78,6 +78,7 @@ export function TaskDetail({ state, id, onClose, onTicket, onLogTime }: { state:
           <span>{ticket ? `#${ticket}${effective.ticketTitle ? ` · ${effective.ticketTitle}` : ""}` : <span className="faint">keins</span>}</span>
           {task.source !== "ticket" && <button className="btn small" onClick={() => onTicket(task.id)}><Icon name="ticket" size={14} /> {ticket ? "Ändern" : "Zuordnen"}</button>}
           {task.externalURL && <button className="btn small ghost" onClick={() => call("openExternal", task.externalURL)}>In ManageEngine öffnen</button>}
+          {task.source === "mail" && task.externalID && /^[0-9A-F]+$/i.test(task.externalID) && <button className="btn small ghost" onClick={() => call("openMail", task.externalID)}>Mail in Outlook öffnen</button>}
         </div>
         {ticket && (
           <>

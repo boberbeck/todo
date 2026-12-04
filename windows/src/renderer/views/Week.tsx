@@ -9,6 +9,7 @@ import { formatMinutes } from "../../core/timeMath";
 import type { AppState } from "../../shared/state";
 import { call } from "../api";
 import { Icon } from "../components/common";
+import { busyMinutes } from "../components/events";
 import { AddTaskField, TaskRow, type TaskActions } from "../components/tasks";
 
 export function WeekSwitcher({ monday, setMonday }: { monday: string; setMonday: (d: string) => void }) {
@@ -67,7 +68,8 @@ export function Week({ state, now, actions }: { state: AppState; now: number; ac
             const openTasks = tasks.filter((t) => !isDone(t));
             const plannedMinutes = Plan.plannedMinutes(openTasks);
             const absence = absenceOn(day, state.data.absences);
-            const available = isWorkday(day) ? (absence ? (absence.halfDay ? workMinutes / 2 : 0) : workMinutes) : 0;
+            const meetings = busyMinutes(state, day);
+            const available = Math.max(0, (isWorkday(day) ? (absence ? (absence.halfDay ? workMinutes / 2 : 0) : workMinutes) : 0) - meetings);
             const free = available - plannedMinutes;
             return (
               <div key={day} className="card" style={{ width: 250, flex: "none", padding: 12, display: "flex", flexDirection: "column", gap: 8, overflow: "auto",
@@ -80,6 +82,7 @@ export function Week({ state, now, actions }: { state: AppState; now: number; ac
                     {formatMinutes(plannedMinutes)} h geplant{available > 0 ? ` · ${free >= 0 ? `${formatMinutes(free)} h frei` : `${formatMinutes(-free)} h zu viel`}` : ""}
                   </div>
                   {absence && <div className="small" style={{ color: "var(--info)" }}>{absenceLabel(absence)}</div>}
+                  {meetings > 0 && <div className="faint small">{formatMinutes(meetings)} h Termine</div>}
                 </div>
                 <AddTaskField placeholder="Aufgabe ↵" onAdd={(title) => call("addTask", title, { plannedDate: day })} />
                 <div className="tasklist">

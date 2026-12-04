@@ -7,6 +7,7 @@ import {
 import fs from "node:fs";
 import path from "node:path";
 import * as Claude from "./claude";
+import * as Outlook from "./outlook";
 import { log, setLogFile, tail } from "./log";
 import { Model } from "./model";
 import { Secrets } from "./secrets";
@@ -261,6 +262,11 @@ function commands(): Record<string, (...args: any[]) => unknown> {
     spotifyNext: () => Spotify.next(),
     setAutoStart: (enabled) => app.setLoginItemSettings({ openAtLogin: !!enabled }),
     checkUpdate: () => updater.check(),
+    loadCalendar: (from, through) => m.loadCalendar(from, through),
+    logEvent: (id, title, customer) => m.logEvent(id, title, customer),
+    importOutlookMails: () => m.importOutlookMails(),
+    importSelectedMails: (today) => m.importSelectedMails(!!today),
+    openMail: (id) => Outlook.openMail(String(id)),
     installUpdate: () => updater.install(() => { quitting = true; }),
     setGitHubToken: (value) => { secretsStore.set("github", String(value).trim()); void updater.check(); broadcast(); },
     autoStart: () => app.getLoginItemSettings().openAtLogin,
@@ -288,6 +294,7 @@ app.whenReady().then(() => {
     log,
     changed: () => broadcast(),
     claudeConfigured: () => Claude.isConfigured(),
+    outlook: { events: Outlook.events, flaggedMails: Outlook.flaggedMails, selectedMails: Outlook.selectedMails },
   });
   updater = new Updater(() => secrets.get("github"), () => { model.update = updater.state; broadcast(); }, (level, message) => log(level, "Update", message));
   model.update = updater.state;

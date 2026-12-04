@@ -52,6 +52,12 @@ export function demoState(): AppState {
     idlePrompt: null,
     update: { current: "demo", available: null, status: "Tagwerk ist aktuell.", checking: false, installing: false, lastCheck: null },
     hasGitHubToken: false,
+    events: [
+      { id: "e1", title: "CIS Weekly", start: at(10, 30), end: at(11, 30), isAllDay: false, calendarID: "outlook", calendarTitle: "Outlook", showsTitle: true },
+      { id: "e2", title: "Interview – Technical Lead IT Operations", start: at(14), end: at(15), isAllDay: false, calendarID: "outlook", calendarTitle: "Outlook", showsTitle: true },
+    ],
+    calendarStatus: null,
+    outlookMailStatus: null,
   };
 }
 

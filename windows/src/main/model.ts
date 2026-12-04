@@ -31,6 +31,11 @@ export interface Host {
   log(level: "info" | "warning" | "error", area: string, message: string): void;
   changed(): void;
   claudeConfigured(): boolean;
+  outlook?: {
+    events(from: number, to: number, startOutlook: boolean): Promise<import("../core/models").CalendarEvent[]>;
+    flaggedMails(): Promise<{ id: string; subject: string; from: string; received: number }[]>;
+    selectedMails(): Promise<{ id: string; subject: string; from: string; received: number }[]>;
+  };
 }
 
 export class Model {
@@ -51,6 +56,13 @@ export class Model {
   idlePrompt: { since: number; minutes: number } | null = null;
   /** Stand der automatischen Updates (setzt der Hauptprozess) */
   update: import("./updater").UpdateState | null = null;
+  /** Termine aus Outlook für die geladenen Wochen */
+  events: import("../core/models").CalendarEvent[] = [];
+  calendarStatus: string | null = null;
+  outlookMailStatus: string | null = null;
+  private eventsRange: { from: number; to: number } | null = null;
+  private lastCalendarLoad = 0;
+  private lastMailImport = 0;
   today: string = D.today();
   private lastTicketSync = 0;
   private dataVersion = 0;
@@ -99,6 +111,9 @@ export class Model {
       idlePrompt: this.idlePrompt,
       update: this.update,
       hasGitHubToken: !!this.host.getSecret("github"),
+      events: this.events,
+      calendarStatus: this.calendarStatus,
+      outlookMailStatus: this.outlookMailStatus,
     };
   }
 
@@ -557,6 +572,92 @@ export class Model {
       this.persist(next);
     }
     this.changed();
+  }
+
+  // MARK: Outlook (klassische App über COM)
+
+  /** Termine einer Spanne laden (Standard: diese und nächste Woche plus die letzte). */
+  async loadCalendar(fromDay?: string, toDay?: string): Promise<void> {
+    if (!this.settings.outlookCalendar || !this.host.outlook) {
+      if (this.events.length) {
+        this.events = [];
+        this.changed();
+      }
+      return;
+    }
+    const monday = D.startOfWeek(this.today);
+    const from = D.startMs(fromDay ?? D.addDays(monday, -7));
+    const to = D.startMs(toDay ? D.addDays(toDay, 1) : D.addDays(monday, 14));
+    this.lastCalendarLoad = Date.now();
+    try {
+      const loaded = await this.host.outlook.events(from, to, this.settings.outlookStartIfClosed);
+      const keep = this.events.filter((e) => e.end <= from || e.start >= to);
+      this.events = [...keep, ...loaded].sort((a, b) => a.start - b.start);
+      this.eventsRange = { from: Math.min(from, this.eventsRange?.from ?? from), to: Math.max(to, this.eventsRange?.to ?? to) };
+      this.calendarStatus = `${loaded.length} Termine aus Outlook geladen (${new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}).`;
+    } catch (error) {
+      this.calendarStatus = `Outlook-Kalender: ${(error as Error).message}`;
+      this.host.log("warning", "Outlook", this.calendarStatus);
+    }
+    this.changed();
+  }
+
+  /** Termin als erfasste Zeit übernehmen: erledigte Aufgabe mit dem Zeitraum des Termins. */
+  logEvent(eventID: string, title?: string, customerID?: UUID | null) {
+    const event = this.events.find((e) => e.id === eventID);
+    if (!event || this.data.tasks.some((t) => t.source === "calendar" && t.externalID === event.id)) return;
+    const task = makeTask({
+      title: title?.trim() || (event.showsTitle ? event.title || "Termin" : "Termin"), customerID: customerID ?? null, source: "calendar",
+      externalID: event.id, plannedDate: D.dayOf(event.start), estimateMinutes: Math.round((event.end - event.start) / 60_000),
+      status: "done", completedAt: event.end, sortIndex: Plan.nextSortIndex(Plan.tasksFor(D.dayOf(event.start), this.data.tasks)),
+    });
+    this.persist(task);
+    this.saveEntry(makeEntry({ taskID: task.id, start: event.start, end: event.end }));
+    this.changed();
+  }
+
+  private mailTask(mail: { id: string; subject: string; from: string; received: number }, day: string | null): TaskItem {
+    return makeTask({
+      title: decodeEntities(mail.subject?.trim() || "Mail ohne Betreff"), source: "mail", externalID: mail.id,
+      notes: mail.from ? `Von: ${mail.from}` : "", plannedDate: day, createdAt: mail.received || Date.now(),
+      sortIndex: day ? Plan.nextSortIndex(Plan.tasksFor(day, this.data.tasks)) : 0,
+    });
+  }
+
+  /** Markierte Mails aus Outlook als Aufgaben in den Eingang (jede nur einmal). */
+  async importOutlookMails(): Promise<void> {
+    if (!this.host.outlook) return;
+    this.lastMailImport = Date.now();
+    try {
+      const mails = await this.host.outlook.flaggedMails();
+      const known = new Set([...this.settings.importedMailIDs, ...this.data.tasks.filter((t) => t.source === "mail" && t.externalID).map((t) => t.externalID!)]);
+      const fresh = mails.filter((m) => m.id && !known.has(m.id));
+      for (const mail of fresh) this.persist(this.mailTask(mail, null));
+      if (fresh.length) this.updateSettings({ importedMailIDs: [...this.settings.importedMailIDs, ...fresh.map((m) => m.id)].slice(-1000) });
+      this.outlookMailStatus = fresh.length ? `${fresh.length} markierte Mail(s) im Eingang.` : `Keine neuen markierten Mails (${mails.length} markiert).`;
+    } catch (error) {
+      this.outlookMailStatus = `Outlook-Mails: ${(error as Error).message}`;
+    }
+    this.changed();
+  }
+
+  /** Die in Outlook ausgewählten Mails übernehmen (Eingang oder heute). */
+  async importSelectedMails(today: boolean): Promise<number> {
+    if (!this.host.outlook) return 0;
+    try {
+      const mails = await this.host.outlook.selectedMails();
+      if (!mails.length) {
+        this.showToast("In Outlook ist keine Mail ausgewählt.");
+        return 0;
+      }
+      for (const mail of mails) this.persist(this.mailTask(mail, today ? this.today : null));
+      this.showToast(mails.length === 1 ? `„${mails[0].subject}“ übernommen` : `${mails.length} Mails übernommen`);
+      this.changed();
+      return mails.length;
+    } catch (error) {
+      this.showToast((error as Error).message);
+      return 0;
+    }
   }
 
   // MARK: Krank und Urlaub
@@ -1044,6 +1145,8 @@ export class Model {
       this.changed();
     }
     if (this.tickCount === 5) this.backup();
+    if (this.settings.outlookCalendar && Date.now() - this.lastCalendarLoad > 5 * 60_000) void this.loadCalendar();
+    if (this.settings.outlookFlaggedImport && Date.now() - this.lastMailImport > 15 * 60_000) void this.importOutlookMails();
     if (this.settings.meAutoFetch && this.manageEngine.isReady && !this.isSyncingTickets && Date.now() - this.lastTicketSync > 5 * 60_000) {
       this.lastTicketSync = Date.now();
       void this.importTickets();

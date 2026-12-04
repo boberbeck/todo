@@ -8,7 +8,7 @@ import { call } from "../api";
 import { Switch } from "../components/common";
 import { RADIO_STATIONS } from "./Focus";
 
-const TABS = ["Allgemein", "Fokus", "ManageEngine", "Claude", "Daten", "Protokoll"] as const;
+const TABS = ["Allgemein", "Fokus", "ManageEngine", "Outlook", "Claude", "Daten", "Protokoll"] as const;
 type Tab = (typeof TABS)[number];
 
 const minutesToTime = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
@@ -32,6 +32,7 @@ export function Settings({ state }: { state: AppState }) {
         {tab === "Allgemein" && <General s={s} set={set} state={state} />}
         {tab === "Fokus" && <FocusSettings s={s} set={set} />}
         {tab === "ManageEngine" && <ManageEngine state={state} set={set} />}
+        {tab === "Outlook" && <OutlookSettings state={state} set={set} />}
         {tab === "Claude" && <ClaudeSettings state={state} />}
         {tab === "Daten" && <Data state={state} />}
         {tab === "Protokoll" && <Log />}
@@ -335,6 +336,45 @@ function Updates({ state, s, set }: { state: AppState; s: S; set: (p: Partial<S>
       </div>
       {u?.available?.changes.length ? <ul className="small muted">{u.available.changes.map((c, i) => <li key={i}>{c}</li>)}</ul> : null}
       <p className="note">Tagwerk schaut stündlich im Release „aktuell-windows“ nach. Ohne Nachfrage setzt es eine neue Fassung ein, sobald du ein paar Minuten nichts eingibst und kein Pomodoro läuft; Tagwerk startet dann kurz neu, ein laufender Timer zählt weiter.</p>
+    </>
+  );
+}
+
+function OutlookSettings({ state, set }: { state: AppState; set: (p: Partial<S>) => void }) {
+  const s = state.settings;
+  return (
+    <>
+      <h3>Kalender aus Outlook</h3>
+      <div className="form">
+        <span className="lbl">Termine aus Outlook zeigen</span>
+        <Switch on={s.outlookCalendar} onChange={(v) => { set({ outlookCalendar: v }); if (v) void call("loadCalendar"); }} />
+        <span className="lbl">Outlook dafür starten, wenn es zu ist</span>
+        <Switch on={s.outlookStartIfClosed} onChange={(v) => set({ outlookStartIfClosed: v })} />
+      </div>
+      <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 10 }}>
+        <button className="btn" disabled={!s.outlookCalendar} onClick={() => call("loadCalendar")}>Jetzt laden</button>
+        {state.calendarStatus && <span className="small muted">{state.calendarStatus}</span>}
+      </div>
+      <p className="note">
+        Tagwerk liest die Termine direkt aus der Outlook-App auf diesem Rechner (klassisches Outlook), ohne Anmeldung und ohne App-Registrierung bei der IT.
+        Sie stehen auf Start, im Kalender und zählen im Wochenplan gegen die freie Zeit. Ein Doppelklick auf einen vergangenen Termin übernimmt ihn als erfasste Zeit;
+        danach zeigt Tagwerk nur noch die Aufgabe, der Termin bleibt in Outlook. Private Termine stehen nur als „belegt“ da. Mit dem neuen Outlook geht das nicht.
+      </p>
+      <h3>Mails als Aufgaben</h3>
+      <div className="form">
+        <span className="lbl">Markierte Mails übernehmen</span>
+        <Switch on={s.outlookFlaggedImport} onChange={(v) => { set({ outlookFlaggedImport: v }); if (v) void call("importOutlookMails"); }} />
+      </div>
+      <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 10 }}>
+        <button className="btn" onClick={() => call("importOutlookMails")}>Markierte jetzt holen</button>
+        <button className="btn" onClick={() => call("importSelectedMails", false)}>Ausgewählte Mail übernehmen</button>
+        {state.outlookMailStatus && <span className="small muted">{state.outlookMailStatus}</span>}
+      </div>
+      <p className="note">
+        Mit dem Schalter landen zur Nachverfolgung markierte Mails alle 15 Minuten im Eingang, jede nur einmal (auch wenn du die Aufgabe löschst).
+        „Ausgewählte Mail übernehmen“ (auch auf Start beim Eingang) nimmt die Mail, die gerade in Outlook markiert ist, mit Betreff und Absender.
+        In „Aufgabe öffnen“ öffnet „Mail in Outlook öffnen“ sie wieder.
+      </p>
     </>
   );
 }

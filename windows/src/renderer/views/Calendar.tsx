@@ -10,6 +10,7 @@ import { customerColor } from "../../shared/settings";
 import type { AppState } from "../../shared/state";
 import { call } from "../api";
 import { ContextMenu } from "../components/common";
+import { visibleEvents } from "../components/events";
 import { WeekSwitcher } from "./Week";
 
 const HOUR = 48;
@@ -26,6 +27,9 @@ export function Calendar({ state, now, onOpen, onLogTime }: { state: AppState; n
   useEffect(() => {
     scroller.current?.scrollTo({ top: Math.max(0, (settings.workdayStart / 60 - 1) * HOUR) });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (settings.outlookCalendar) void call("loadCalendar", monday, D.addDays(monday, 6));
+  }, [monday, settings.outlookCalendar]);
 
   const colorOf = (taskID: UUID | null) => {
     const task = data.tasks.find((t) => t.id === taskID);
@@ -71,6 +75,7 @@ export function Calendar({ state, now, onOpen, onLogTime }: { state: AppState; n
             const scheduled = Plan.tasksFor(day, data.tasks).filter((t) => t.scheduledStart && !isDone(t));
             const breaks = data.breaks.filter((b) => b.start < span.end && (b.end ?? now) > span.start);
             const work = { start: D.at(day, settings.workdayStart), end: D.at(day, settings.workdayEnd) };
+            const events = visibleEvents(state, day, now);
             return (
               <div key={day} style={{ position: "relative", borderLeft: "1px solid var(--border)", background: day === today ? "var(--today-tint)" : undefined }}
                 onDoubleClick={(e) => {
@@ -85,6 +90,15 @@ export function Calendar({ state, now, onOpen, onLogTime }: { state: AppState; n
                 {breaks.map((b) => (
                   <div key={b.id} className="daycal" style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
                     <div className="block break" style={{ top: y(Math.max(b.start, span.start)), height: Math.max(12, y(Math.min(b.end ?? now, span.end)) - y(Math.max(b.start, span.start))), left: 3, right: 3 }}>Mittagspause</div>
+                  </div>
+                ))}
+                {events.map((e) => (
+                  <div key={e.id} title={`${e.showsTitle ? e.title : "belegt"} · Doppelklick: als Zeit übernehmen`}
+                    onDoubleClick={() => { if (e.end <= now && confirm(`„${e.showsTitle ? e.title : "Termin"}“ als erfasste Zeit übernehmen?`)) void call("logEvent", e.id); }}
+                    style={{ position: "absolute", top: y(Math.max(e.start, span.start)), height: Math.max(16, y(Math.min(e.end, span.end)) - y(Math.max(e.start, span.start))),
+                      left: 3, right: 3, borderRadius: 6, background: "rgba(239,233,222,0.06)", border: "1px solid var(--border-strong)", color: "var(--secondary)",
+                      padding: "2px 6px", fontSize: 12, overflow: "hidden", cursor: "pointer" }}>
+                    {e.showsTitle ? e.title || "Termin" : "belegt"}
                   </div>
                 ))}
                 {scheduled.map((t) => {

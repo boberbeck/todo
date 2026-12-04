@@ -1,6 +1,6 @@
 // Was das Fenster vom Hauptprozess bekommt (Daten, Einstellungen, laufender Zustand).
 import type { OpenDay } from "../core/booking";
-import type { Snapshot, UUID } from "../core/models";
+import type { CalendarEvent, Snapshot, UUID } from "../core/models";
 import type { PomodoroState } from "../core/pomodoro";
 import type { UpdateState } from "../main/updater";
 import type { Settings } from "./settings";
@@ -25,6 +25,9 @@ export interface AppState {
   idlePrompt: { since: number; minutes: number } | null;
   update: UpdateState | null;
   hasGitHubToken: boolean;
+  events: CalendarEvent[];
+  calendarStatus: string | null;
+  outlookMailStatus: string | null;
 }
 
 /** Befehle, die das Fenster an den Hauptprozess schickt (Name → Argumente). */
