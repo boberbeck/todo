@@ -2,6 +2,7 @@
 // schreibt jede Änderung sofort in die Datenbank. Das Fenster rechnet Ansichten selbst aus und schickt nur Befehle.
 import fs from "node:fs";
 import path from "node:path";
+import * as A from "../core/absence";
 import * as B from "../core/booking";
 import * as D from "../core/localDate";
 import * as Plan from "../core/dayPlan";
@@ -12,7 +13,8 @@ import { splitTitle } from "../core/durationParser";
 import { decodeEntities } from "../core/htmlText";
 import {
   hasTicket, isDone, linkedTicketKey, linkedTicketNumber, makeCustomer, makeEntry, makeTask, newID, resolved,
-  type Booking, type Customer, type Snapshot, type TaskItem, type TimeEntry, type UUID, type WorkBreak,
+  type AbsenceKind, type Booking, type Customer, type LongGoal, type Snapshot, type TaskItem, type TimeEntry, type UUID,
+  type WeeklyGoal, type WorkBreak,
 } from "../core/models";
 import { Store, inspectDatabase } from "../core/store";
 import { overlap } from "../core/timeMath";
@@ -528,6 +530,119 @@ export class Model {
     const created = this.addCustomer(account);
     if (created) this.updateCustomer(created.id, { manageEngineAccount: account });
     return created?.id ?? null;
+  }
+
+  // MARK: Zeitblöcke im Kalender
+
+  /** Zeitblock einer Aufgabe (auf 15 Minuten gerundet); `null` entfernt ihn. */
+  schedule(id: UUID, start: number | null) {
+    const task = this.task(id);
+    if (!task) return;
+    if (start === null) {
+      this.persist({ ...task, scheduledStart: null });
+    } else {
+      const snapped = Math.round(start / 900_000) * 900_000;
+      const day = D.dayOf(snapped);
+      const next = { ...task, scheduledStart: snapped };
+      if (task.plannedDate !== day) {
+        next.plannedDate = day;
+        const dayTasks = Plan.tasksFor(day, this.data.tasks).filter((t) => t.id !== id);
+        if (task.parentID) next.daySortIndex = Plan.nextDayIndex(dayTasks);
+        else next.sortIndex = Plan.nextSortIndex(dayTasks);
+      }
+      this.persist(next);
+    }
+    this.changed();
+  }
+
+  // MARK: Krank und Urlaub
+
+  addAbsence(kind: AbsenceKind, from: string, through: string, halfDay = false, note = ""): number {
+    const created = A.make(kind, from, through, halfDay, note).filter((a) => !this.data.absences.some((x) => x.day === a.day));
+    for (const absence of created) {
+      this.store.saveAbsence(absence);
+      this.data.absences.push(absence);
+    }
+    this.markOwnWrite();
+    for (const absence of created) if (!absence.halfDay) this.moveOpenTasks(absence.day, false);
+    this.changed();
+    return created.length;
+  }
+
+  removeAbsence(day: string) {
+    for (const absence of this.data.absences.filter((a) => a.day === day)) this.store.deleteAbsence(absence.id);
+    this.data.absences = this.data.absences.filter((a) => a.day !== day);
+    this.markOwnWrite();
+    this.changed();
+  }
+
+  /** Offene Aufgaben eines Tages auf den nächsten Arbeitstag. */
+  moveOpenTasks(day: string, notify = true) {
+    const target = A.nextWorkingDay(day, this.data.absences);
+    const open = Plan.tasksFor(day, this.data.tasks).filter((t) => !isDone(t) && !t.isStanding);
+    let index = Plan.nextSortIndex(Plan.tasksFor(target, this.data.tasks));
+    for (const task of open) this.persist({ ...task, plannedDate: target, scheduledStart: null, ...(task.parentID ? { daySortIndex: index++ } : { sortIndex: index++ }) });
+    if (notify && open.length) this.showToast(`${open.length} Aufgabe(n) auf ${D.shortLabel(target)} verschoben`);
+    this.changed();
+  }
+
+  // MARK: Ziele
+
+  addLongGoal(title: string, dueDate: string | null, targetMinutes: number | null, customerID: UUID | null = null): UUID | null {
+    const clean = title.trim();
+    if (!clean) return null;
+    const goal: LongGoal = { id: newID(), title: clean, customerID, dueDate, targetMinutes, notes: "", isDone: false, completedAt: null, createdAt: Date.now() };
+    this.store.saveLongGoal(goal);
+    this.data.longGoals.push(goal);
+    this.markOwnWrite();
+    this.changed();
+    return goal.id;
+  }
+
+  updateLongGoal(id: UUID, patch: Partial<LongGoal>) {
+    const goal = this.data.longGoals.find((g) => g.id === id);
+    if (!goal) return;
+    const next = { ...goal, ...patch, id };
+    if (patch.isDone !== undefined) next.completedAt = patch.isDone ? Date.now() : null;
+    this.store.saveLongGoal(next);
+    this.data.longGoals = this.data.longGoals.map((g) => (g.id === id ? next : g));
+    this.markOwnWrite();
+    this.changed();
+  }
+
+  deleteLongGoal(id: UUID) {
+    this.store.deleteLongGoal(id);
+    this.data.longGoals = this.data.longGoals.filter((g) => g.id !== id);
+    this.data.tasks = this.data.tasks.map((t) => (t.longGoalID === id ? { ...t, longGoalID: null } : t));
+    this.markOwnWrite();
+    this.changed();
+  }
+
+  addWeeklyGoal(weekStart: string, title: string, customerID: UUID | null = null) {
+    const clean = title.trim();
+    if (!clean) return;
+    const goal: WeeklyGoal = { id: newID(), weekStart, customerID, title: clean, isDone: false, createdAt: Date.now() };
+    this.store.saveWeeklyGoal(goal);
+    this.data.goals.push(goal);
+    this.markOwnWrite();
+    this.changed();
+  }
+
+  toggleWeeklyGoal(id: UUID) {
+    const goal = this.data.goals.find((g) => g.id === id);
+    if (!goal) return;
+    const next = { ...goal, isDone: !goal.isDone };
+    this.store.saveWeeklyGoal(next);
+    this.data.goals = this.data.goals.map((g) => (g.id === id ? next : g));
+    this.markOwnWrite();
+    this.changed();
+  }
+
+  deleteWeeklyGoal(id: UUID) {
+    this.store.deleteWeeklyGoal(id);
+    this.data.goals = this.data.goals.filter((g) => g.id !== id);
+    this.markOwnWrite();
+    this.changed();
   }
 
   // MARK: Pomodoro

@@ -209,6 +209,22 @@ function commands(): Record<string, (...args: any[]) => unknown> {
     skipOpenWorklogs: (day) => m.skipOpenWorklogs(day),
     ignoreOpenDays: (days) => m.ignoreOpenDays(days),
     resolveIdle: (choice) => m.resolveIdle(choice),
+    schedule: (id, start) => m.schedule(id, start),
+    addAbsence: (kind, from, through, half, note) => m.addAbsence(kind, from, through, half, note),
+    removeAbsence: (day) => m.removeAbsence(day),
+    moveOpenTasks: (day) => m.moveOpenTasks(day),
+    addLongGoal: (title, due, target, customer) => m.addLongGoal(title, due, target, customer),
+    updateLongGoal: (id, patch) => m.updateLongGoal(id, patch),
+    deleteLongGoal: (id) => m.deleteLongGoal(id),
+    addWeeklyGoal: (week, title, customer) => m.addWeeklyGoal(week, title, customer),
+    toggleWeeklyGoal: (id) => m.toggleWeeklyGoal(id),
+    deleteWeeklyGoal: (id) => m.deleteWeeklyGoal(id),
+    saveFile: async (name, content) => {
+      const result = await dialog.showSaveDialog(mainWindow!, { defaultPath: String(name) });
+      if (result.canceled || !result.filePath) return null;
+      fs.writeFileSync(result.filePath, String(content), "utf8");
+      return result.filePath;
+    },
     dismissToast: () => { m.toast = null; broadcast(); },
     // Fenster und System
     copy: (text) => clipboard.writeText(String(text)),

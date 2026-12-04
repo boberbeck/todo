@@ -64,6 +64,15 @@ export function TaskDetail({ state, id, onClose, onTicket, onLogTime }: { state:
           <option value="">{parent && effective.customerID ? "wie die Aufgabe darüber" : "Kein Kunde"}</option>
           {state.data.customers.filter((c) => !c.isArchived).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
+        {state.data.longGoals.some((g) => !g.isDone) && (
+          <>
+            <span className="lbl">Ziel</span>
+            <select className="field" style={{ maxWidth: 320 }} value={task.longGoalID ?? ""} onChange={(e) => save({ longGoalID: e.target.value || null })}>
+              <option value="">{parent && effective.longGoalID ? "wie die Aufgabe darüber" : "Kein Ziel"}</option>
+              {state.data.longGoals.filter((g) => !g.isDone || g.id === task.longGoalID).map((g) => <option key={g.id} value={g.id}>{g.title}</option>)}
+            </select>
+          </>
+        )}
         <span className="lbl">Ticket</span>
         <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
           <span>{ticket ? `#${ticket}${effective.ticketTitle ? ` · ${effective.ticketTitle}` : ""}` : <span className="faint">keins</span>}</span>
@@ -154,13 +163,13 @@ export function EntryEditor({ entry, onClose }: { entry: TimeEntry; onClose: () 
 }
 
 /** „Zeit nachtragen“: für eine Aufgabe oder als neue erledigte Aufgabe; oder Timer rückwirkend starten. */
-export function LogTimeDialog({ state, taskID, onClose }: { state: AppState; taskID: UUID | null; onClose: () => void }) {
+export function LogTimeDialog({ state, taskID, onClose, initialStart, initialEnd }: { state: AppState; taskID: UUID | null; onClose: () => void; initialStart?: number; initialEnd?: number }) {
   const now = Date.now();
   const lastEnd = state.data.entries.filter((e) => e.end && D.dayOf(e.end) === D.today() && e.end <= now).map((e) => e.end!).sort((a, b) => b - a)[0];
-  const suggestedStart = lastEnd && now - lastEnd <= 4 * 3600_000 && now - lastEnd >= 5 * 60_000 ? lastEnd : now - 30 * 60_000;
-  const [day, setDay] = useState(D.today());
+  const suggestedStart = initialStart ?? (lastEnd && now - lastEnd <= 4 * 3600_000 && now - lastEnd >= 5 * 60_000 ? lastEnd : now - 30 * 60_000);
+  const [day, setDay] = useState(D.dayOf(suggestedStart));
   const [start, setStart] = useState(toInputTime(suggestedStart));
-  const [end, setEnd] = useState(toInputTime(now));
+  const [end, setEnd] = useState(toInputTime(initialEnd ?? now));
   const [target, setTarget] = useState<string>(taskID ?? "");
   const [title, setTitle] = useState("");
   const [customer, setCustomer] = useState("");
@@ -261,6 +270,44 @@ export function TicketDialog({ state, taskID, onClose }: { state: AppState; task
         {task.ticketNumber && <button className="btn ghost" onClick={() => { void call("assignTicket", taskID, null); onClose(); }}>Zuordnung lösen</button>}
         <span className="spacer" />
         <button className="btn" onClick={onClose}>Schließen</button>
+      </div>
+    </Dialog>
+  );
+}
+
+/** Krank oder Urlaub eintragen, auch mehrere Tage (nur Arbeitstage). */
+export function AbsenceDialog({ onClose }: { onClose: () => void }) {
+  const [kind, setKind] = useState<"sick" | "vacation">("sick");
+  const [from, setFrom] = useState(D.today());
+  const [through, setThrough] = useState(D.today());
+  const [half, setHalf] = useState(false);
+  const [note, setNote] = useState("");
+  return (
+    <Dialog title="Krank / Urlaub" onClose={onClose} width={480}>
+      <div className="grid2">
+        <span className="lbl">Art</span>
+        <div style={{ display: "flex", gap: 6 }}>
+          <button className={`btn small ${kind === "sick" ? "primary" : ""}`} onClick={() => setKind("sick")}>Krank</button>
+          <button className={`btn small ${kind === "vacation" ? "primary" : ""}`} onClick={() => setKind("vacation")}>Urlaub</button>
+        </div>
+        <span className="lbl">Von – bis</span>
+        <div style={{ display: "flex", gap: 8 }}>
+          <input className="field" type="date" value={from} onChange={(e) => { setFrom(e.target.value); if (e.target.value > through) setThrough(e.target.value); }} />
+          <input className="field" type="date" value={through} onChange={(e) => setThrough(e.target.value)} />
+        </div>
+        {from === through && (
+          <>
+            <span className="lbl">Halber Tag</span>
+            <input type="checkbox" checked={half} onChange={(e) => setHalf(e.target.checked)} style={{ justifySelf: "start" }} />
+          </>
+        )}
+        <span className="lbl">Notiz</span>
+        <input className="field" value={note} onChange={(e) => setNote(e.target.value)} />
+      </div>
+      <p className="faint small">Nur Arbeitstage zählen. Offene Aufgaben dieser Tage rücken auf den nächsten Arbeitstag, das Wochenziel wird kleiner.</p>
+      <div className="dialog-actions">
+        <button className="btn" onClick={onClose}>Abbrechen</button>
+        <button className="btn primary" onClick={() => { void call("addAbsence", kind, from, through, half, note); onClose(); }}>Eintragen</button>
       </div>
     </Dialog>
   );

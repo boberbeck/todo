@@ -2,13 +2,14 @@
 import { useState } from "react";
 import * as D from "../../core/localDate";
 import * as Plan from "../../core/dayPlan";
-import { isDone, scheduledInterval, type UUID } from "../../core/models";
+import { absenceLabel, isDone, scheduledInterval, type UUID } from "../../core/models";
 import { format, formatMinutes, trackedOn, trackedTaskOn } from "../../core/timeMath";
 import { running } from "../../core/timerLogic";
 import { customerColor } from "../../shared/settings";
 import type { AppState } from "../../shared/state";
 import { call } from "../api";
 import { Icon } from "../components/common";
+import { AbsenceDialog } from "../components/dialogs";
 import { AddTaskField, DayTaskList, TaskRow, type TaskActions } from "../components/tasks";
 
 export function Start({ state, now, actions, go }: { state: AppState; now: number; actions: TaskActions; go: (route: string) => void }) {
@@ -26,6 +27,8 @@ export function Start({ state, now, actions, go }: { state: AppState; now: numbe
   const run = running(data.entries);
   const planned = Plan.plannedMinutes(dayTasks.filter((t) => !isDone(t)));
   const [showInbox, setShowInbox] = useState(true);
+  const [absence, setAbsence] = useState(false);
+  const todayAbsence = data.absences.find((a) => a.day === today);
   const goFocus = () => go("/focus");
 
   return (
@@ -42,6 +45,7 @@ export function Start({ state, now, actions, go }: { state: AppState; now: numbe
             <span>Geplant <b>{formatMinutes(planned)} h</b></span>
           </div>
           <span className="spacer" />
+          <button className="btn" onClick={() => setAbsence(true)}>Krank / Urlaub</button>
           <button className="btn" onClick={() => actions.logTime(null)}>Zeit nachtragen</button>
           {state.data.breaks.some((b) => b.end === null)
             ? <button className="btn" onClick={() => call("endBreak", true)}><Icon name="cup" size={15} /> Pause beenden</button>
@@ -49,6 +53,16 @@ export function Start({ state, now, actions, go }: { state: AppState; now: numbe
           <button className="btn" onClick={() => go("/close")}>Tag abschließen</button>
         </div>
         <div className={`progress ${tracked >= goal ? "done" : ""}`}><div style={{ width: `${Math.min(100, (tracked / goal) * 100)}%` }} /></div>
+        {todayAbsence && (
+          <div className="banner">
+            <div style={{ flex: 1 }}>
+              <div style={{ fontWeight: 500 }}>Heute: {absenceLabel(todayAbsence)}</div>
+              <div className="small muted">{todayAbsence.note || (todayAbsence.kind === "sick" ? "Gute Besserung. Das Wochenziel ist angepasst." : "Schönen freien Tag. Das Wochenziel ist angepasst.")}</div>
+            </div>
+            {!todayAbsence.halfDay && dayTasks.some((t) => !isDone(t) && !t.isStanding) && <button className="btn small" onClick={() => call("moveOpenTasks", today)}>Offene verschieben</button>}
+            <button className="btn small ghost" onClick={() => call("removeAbsence", today)}>Austragen</button>
+          </div>
+        )}
         {state.openCloseDays.length > 0 && (
           <div className="banner">
             <Icon name="ticket" />
@@ -83,6 +97,7 @@ export function Start({ state, now, actions, go }: { state: AppState; now: numbe
           </div>
         )}
       </div>
+      {absence && <AbsenceDialog onClose={() => setAbsence(false)} />}
       <div className="start-body">
         <div className="taskcol">
           <div className="section-title">Heute</div>

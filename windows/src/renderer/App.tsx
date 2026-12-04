@@ -8,18 +8,24 @@ import { chime } from "./chime";
 import { Dialog, Icon } from "./components/common";
 import { LogTimeDialog, TaskDetail, TicketDialog } from "./components/dialogs";
 import type { TaskActions } from "./components/tasks";
+import { Calendar } from "./views/Calendar";
 import { Capture } from "./views/Capture";
 import { Customers } from "./views/Customers";
 import { DayClose } from "./views/DayClose";
 import { Focus } from "./views/Focus";
+import { Review } from "./views/Review";
 import { Settings } from "./views/Settings";
 import { Start } from "./views/Start";
+import { Week } from "./views/Week";
 
 const NAV: { route: string; label: string }[] = [
   { route: "/", label: "Start" },
+  { route: "/week", label: "Plan" },
+  { route: "/calendar", label: "Kalender" },
   { route: "/focus", label: "Fokus" },
-  { route: "/close", label: "Tag abschließen" },
   { route: "/customers", label: "Kunden" },
+  { route: "/review", label: "Rückblick" },
+  { route: "/close", label: "Tag abschließen" },
   { route: "/settings", label: "Einstellungen" },
 ];
 
@@ -40,7 +46,7 @@ export function App() {
   const [route, go] = useRoute();
   const [detail, setDetail] = useState<UUID | null>(null);
   const [ticket, setTicket] = useState<UUID | null>(null);
-  const [logTime, setLogTime] = useState<{ taskID: UUID | null } | null>(null);
+  const [logTime, setLogTime] = useState<{ taskID: UUID | null; start?: number; end?: number } | null>(null);
   const volume = state?.settings.pomodoroVolume ?? 0.8;
 
   useEffect(() => bridge.onNavigate((r) => go(r)), []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -53,7 +59,11 @@ export function App() {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.ctrlKey && e.key === "1") go("/");
-      if (e.ctrlKey && e.key === "2") go("/focus");
+      if (e.ctrlKey && e.key === "2") go("/week");
+      if (e.ctrlKey && e.key === "3") go("/calendar");
+      if (e.ctrlKey && e.key === "4") go("/focus");
+      if (e.ctrlKey && e.key === "5") go("/customers");
+      if (e.ctrlKey && e.key === "6") go("/review");
       if (e.ctrlKey && e.altKey && e.key.toLowerCase() === "t") setLogTime({ taskID: null });
     };
     window.addEventListener("keydown", key);
@@ -100,6 +110,9 @@ export function App() {
       </div>
       <div className="main">
         {base === "/" && <Start state={state} now={now} actions={actions} go={go} />}
+        {base === "/week" && <Week state={state} now={now} actions={actions} />}
+        {base === "/calendar" && <Calendar state={state} now={now} onOpen={actions.open} onLogTime={(start, end) => setLogTime({ taskID: null, start, end })} />}
+        {base === "/review" && <Review state={state} now={now} />}
         {base === "/focus" && <Focus state={state} now={now} actions={actions} />}
         {base === "/close" && <DayClose state={state} now={now} initialDay={route.split("/")[2]} onOpen={actions.open} />}
         {base === "/customers" && <Customers state={state} now={now} />}
@@ -107,7 +120,7 @@ export function App() {
       </div>
       {detail && <TaskDetail state={state} id={detail} onClose={() => setDetail(null)} onTicket={(id) => setTicket(id)} onLogTime={(id) => setLogTime({ taskID: id })} />}
       {ticket && <TicketDialog state={state} taskID={ticket} onClose={() => setTicket(null)} />}
-      {logTime && <LogTimeDialog state={state} taskID={logTime.taskID} onClose={() => setLogTime(null)} />}
+      {logTime && <LogTimeDialog state={state} taskID={logTime.taskID} initialStart={logTime.start} initialEnd={logTime.end} onClose={() => setLogTime(null)} />}
       {state.idlePrompt && (
         <Dialog title="Du warst weg" onClose={() => call("resolveIdle", "keep")} width={480}>
           <p>Seit {new Date(state.idlePrompt.since).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })} kam keine Eingabe ({state.idlePrompt.minutes} Minuten). Der Timer lief weiter.</p>

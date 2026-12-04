@@ -218,3 +218,28 @@ describe("Claude (MCP)", () => {
     store.close();
   });
 });
+
+import * as A from "../src/core/absence";
+import * as G from "../src/core/goals";
+
+describe("Krank, Urlaub und Ziele", () => {
+  it("zählt nur Arbeitstage und verkleinert das Wochenziel", () => {
+    const sick = A.make("sick", "2026-11-19", "2026-11-23"); // Do bis Mo
+    expect(sick.map((a) => a.day)).toEqual(["2026-11-19", "2026-11-20", "2026-11-23"]);
+    expect(A.weeklyGoalMinutes(360, "2026-11-16", sick)).toBe(360 * 3);
+    expect(A.nextWorkingDay("2026-11-19", sick)).toBe("2026-11-24");
+    expect(A.summary(sick)).toBe("3 Tage krank");
+  });
+
+  it("rechnet den Fortschritt eines langen Ziels", () => {
+    const goal = { id: "G", title: "AZ-305", customerID: null, dueDate: "2026-12-19", targetMinutes: 600, notes: "", isDone: false, completedAt: null, createdAt: D.startMs("2026-11-01") };
+    const task = makeTask({ title: "Lernen", longGoalID: "G" });
+    const sub = makeTask({ title: "Modul 1", parentID: task.id });
+    const entries = [makeEntry({ taskID: sub.id, start: at(9), end: at(11) })];
+    const p = G.progress(goal, [task, sub], entries, day, at(18));
+    expect(p.trackedMs).toBe(2 * 3_600_000);
+    expect(p.fraction).toBeCloseTo(0.2);
+    expect(p.minutesPerWeekNeeded).toBeGreaterThan(0);
+    expect(p.openTasks).toBe(1);
+  });
+});
