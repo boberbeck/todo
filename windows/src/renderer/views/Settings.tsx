@@ -69,6 +69,8 @@ function General({ s, set, state }: { s: S; set: (p: Partial<S>) => void; state:
             <option value="up">immer aufrunden</option>
           </select>
         </div>
+        <span className="lbl">Morgens „Tag planen“ zeigen</span>
+        <Switch on={s.planningOnLaunch} onChange={(v) => set({ planningOnLaunch: v })} />
         <span className="lbl">Leerlauf nachfragen nach</span>
         <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
           <input className="field" type="number" min={3} max={60} style={{ maxWidth: 90 }} value={s.idleMinutes} onChange={(e) => set({ idleMinutes: Number(e.target.value) || 10 })} />

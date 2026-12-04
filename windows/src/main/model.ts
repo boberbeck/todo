@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import * as A from "../core/absence";
 import * as B from "../core/booking";
+import * as Free from "../core/freeTime";
 import * as D from "../core/localDate";
 import * as Plan from "../core/dayPlan";
 import * as ME from "../core/manageEngine";
@@ -658,6 +659,30 @@ export class Model {
       this.showToast((error as Error).message);
       return 0;
     }
+  }
+
+  // MARK: Tag planen
+
+  /** Offene Aufgaben ohne Zeitblock in freie Lücken neben Terminen und Blöcken legen. Gibt zurück, was nicht passte. */
+  autoScheduleToday(): number {
+    const now = Date.now();
+    const window = { start: D.at(this.today, this.settings.workdayStart), end: D.at(this.today, this.settings.workdayEnd) };
+    const open = this.todayTasks.filter((t) => !isDone(t) && t.scheduledStart === null && !t.isStanding);
+    const busy = [
+      ...this.events.filter((e) => !e.isAllDay && e.end > window.start && e.start < window.end).map((e) => ({ start: e.start, end: e.end })),
+      ...this.todayTasks.filter((t) => t.scheduledStart !== null).map((t) => ({ start: t.scheduledStart!, end: t.scheduledStart! + Math.max(15, t.estimateMinutes ?? 30) * 60_000 })),
+    ];
+    const placed = Free.autoSchedule(open.map((t) => ({ id: t.id, minutes: Math.max(15, t.estimateMinutes ?? 30) })), Free.gaps(window, busy), Math.max(now, window.start));
+    for (const [id, start] of placed) {
+      const task = this.task(id);
+      if (task) this.persist({ ...task, scheduledStart: start });
+    }
+    this.changed();
+    return open.length - placed.size;
+  }
+
+  finishPlanning() {
+    this.updateSettings({ lastPlannedDay: this.today });
   }
 
   // MARK: Krank und Urlaub

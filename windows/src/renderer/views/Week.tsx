@@ -1,6 +1,6 @@
 // Woche planen: links der Eingang, daneben eine Spalte je Tag mit geplanter und freier Zeit. Aufgaben zieht man
 // zwischen Eingang und Tagen hin und her.
-import { useState, type DragEvent } from "react";
+import { useEffect, useRef, useState, type DragEvent } from "react";
 import * as D from "../../core/localDate";
 import * as Plan from "../../core/dayPlan";
 import { absenceOn, isWorkday } from "../../core/absence";
@@ -27,12 +27,19 @@ export function Week({ state, now, actions }: { state: AppState; now: number; ac
   const [monday, setMonday] = useState(D.startOfWeek(D.today(now)));
   const [dragID, setDragID] = useState<UUID | null>(null);
   const [overDay, setOverDay] = useState<string | null>(null);
+  const columns = useRef<HTMLDivElement>(null);
   const days = Array.from({ length: 7 }, (_, i) => D.addDays(monday, i));
   const today = D.today(now);
   const inbox = Plan.inbox(state.data.tasks);
   const workMinutes = state.settings.workdayEnd - state.settings.workdayStart;
   const open = days.reduce((s, d) => s + Plan.tasksFor(d, state.data.tasks).filter((t) => !isDone(t)).length, 0);
   const planned = days.reduce((s, d) => s + Plan.plannedMinutes(Plan.tasksFor(d, state.data.tasks).filter((t) => !isDone(t))), 0);
+
+  // Diese Woche: gleich bei gestern bzw. heute anfangen
+  useEffect(() => {
+    const index = days.indexOf(today);
+    if (index > 0 && columns.current) columns.current.scrollLeft = Math.max(0, index - 1) * 262;
+  }, [monday]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const drop = (target: string | null) => (e: DragEvent) => {
     e.preventDefault();
@@ -62,7 +69,7 @@ export function Week({ state, now, actions }: { state: AppState; now: number; ac
             {inbox.map((t) => <div key={t.id} {...dragProps(t.id)}><TaskRow state={state} task={t} now={now} actions={actions} /></div>)}
           </div>
         </div>
-        <div style={{ flex: 1, display: "flex", gap: 12, overflowX: "auto", minWidth: 0 }}>
+        <div ref={columns} style={{ flex: 1, display: "flex", gap: 12, overflowX: "auto", minWidth: 0 }}>
           {days.map((day) => {
             const tasks = Plan.tasksFor(day, state.data.tasks);
             const openTasks = tasks.filter((t) => !isDone(t));

@@ -51,6 +51,7 @@ export function Start({ state, now, actions, go }: { state: AppState; now: numbe
           {state.data.breaks.some((b) => b.end === null)
             ? <button className="btn" onClick={() => call("endBreak", true)}><Icon name="cup" size={15} /> Pause beenden</button>
             : <button className="btn" onClick={() => call("startBreak")}><Icon name="cup" size={15} /> Mittagspause</button>}
+          <button className="btn" onClick={() => go("/planning")}>Tag planen</button>
           <button className="btn" onClick={() => go("/close")}>Tag abschließen</button>
         </div>
         <div className={`progress ${tracked >= goal ? "done" : ""}`}><div style={{ width: `${Math.min(100, (tracked / goal) * 100)}%` }} /></div>

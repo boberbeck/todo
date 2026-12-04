@@ -34,7 +34,7 @@ export function demoState(): AppState {
   data.breaks.push({ id: "B1", start: at(12), end: at(12, 30), note: "", resumeTaskID: null });
   return {
     data,
-    settings: { ...DEFAULT_SETTINGS, pomodoroEnabled: true, meBaseURL: "https://helpdesk.example", meTechnicianID: "1234" },
+    settings: { ...DEFAULT_SETTINGS, pomodoroEnabled: true, meBaseURL: "https://helpdesk.example", meTechnicianID: "1234", lastPlannedDay: today, outlookCalendar: true },
     pomodoro: { phase: "work", phaseStart: Date.now() - 13 * 60_000, completedInSet: 1, taskID: ingress.id },
     pomodorosToday: 1,
     focusedTaskID: ingress.id,

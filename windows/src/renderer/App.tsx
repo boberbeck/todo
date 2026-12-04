@@ -14,6 +14,7 @@ import { Capture } from "./views/Capture";
 import { Customers } from "./views/Customers";
 import { DayClose } from "./views/DayClose";
 import { Focus } from "./views/Focus";
+import { Planning } from "./views/Planning";
 import { Review } from "./views/Review";
 import { Settings } from "./views/Settings";
 import { Start } from "./views/Start";
@@ -52,6 +53,11 @@ export function App() {
   const volume = state?.settings.pomodoroVolume ?? 0.8;
 
   useEffect(() => bridge.onNavigate((r) => go(r)), []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Beim ersten Öffnen am Tag: Tag planen
+  const planningDue = !!state && state.settings.planningOnLaunch && state.settings.lastPlannedDay !== new Date().toLocaleDateString("sv-SE");
+  useEffect(() => {
+    if (planningDue && route === "/") go("/planning");
+  }, [planningDue]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => bridge.onChime((kind) => chime(kind, volume)), [volume]);
   useEffect(() => {
     if (!state?.toast) return;
@@ -117,6 +123,7 @@ export function App() {
         {base === "/week" && <Week state={state} now={now} actions={actions} />}
         {base === "/calendar" && <Calendar state={state} now={now} onOpen={actions.open} onLogTime={(start, end) => setLogTime({ taskID: null, start, end })} />}
         {base === "/review" && <Review state={state} now={now} />}
+        {base === "/planning" && <Planning state={state} now={now} go={go} />}
         {base === "/focus" && <Focus state={state} now={now} actions={actions} />}
         {base === "/close" && <DayClose state={state} now={now} initialDay={route.split("/")[2]} onOpen={actions.open} />}
         {base === "/customers" && <Customers state={state} now={now} />}

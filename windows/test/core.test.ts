@@ -286,3 +286,18 @@ describe("Claude-Werkzeuge für Abwesenheit, Ziele und Pause", () => {
     store.close();
   });
 });
+
+import * as F from "../src/core/freeTime";
+
+describe("Freie Zeit", () => {
+  it("findet Lücken zwischen Terminen und legt Aufgaben hinein", () => {
+    const window = { start: at(8), end: at(12) };
+    const free = F.gaps(window, [{ start: at(9), end: at(10) }, { start: at(9, 30), end: at(10, 30) }]);
+    expect(free).toEqual([{ start: at(8), end: at(9) }, { start: at(10, 30), end: at(12) }]);
+    expect(F.minutes(free)).toBe(150);
+    const placed = F.autoSchedule([{ id: "a", minutes: 45 }, { id: "b", minutes: 60 }, { id: "c", minutes: 120 }], free, at(8, 5));
+    expect(placed.get("a")).toBe(at(8, 15));
+    expect(placed.get("b")).toBe(at(10, 30));
+    expect(placed.has("c")).toBe(false);
+  });
+});

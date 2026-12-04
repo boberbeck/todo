@@ -41,6 +41,8 @@ export interface Settings {
   outlookStartIfClosed: boolean;
   outlookFlaggedImport: boolean;
   importedMailIDs: string[];
+  planningOnLaunch: boolean;
+  lastPlannedDay: string | null;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -82,6 +84,8 @@ export const DEFAULT_SETTINGS: Settings = {
   outlookStartIfClosed: false,
   outlookFlaggedImport: false,
   importedMailIDs: [],
+  planningOnLaunch: true,
+  lastPlannedDay: null,
 };
 
 export const CUSTOMER_COLORS = ["#7a95c8", "#c9a55a", "#7faf8a", "#9a8cc4", "#c58a9b", "#6aafb0", "#b9836b", "#9da66a"];
