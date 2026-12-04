@@ -50,6 +50,18 @@ Noch nicht enthalten:
 | --- | --- |
 | 5 | Outlook |
 
+## Tagwerk für Windows
+
+Unter `windows/` liegt Tagwerk für Windows (Electron, TypeScript, React). Die Mac-App bleibt wie sie ist; beide werden getrennt gebaut. Die Windows-Fassung nutzt dieselbe Datenbank wie der Mac (gleiche Tabellen): Einstellungen › Daten › „Datenbank wählen …“ übernimmt eine vom Mac kopierte `tagwerk.sqlite` (Mac: `~/Library/Application Support/Tagwerk/`), danach laufen beide getrennt.
+
+Erste Etappe: Start mit Aufgaben, Standardaufgaben, Eingang und Tageskalender, Aufgabe öffnen mit Unteraufgaben und Zeiteinträgen, Zeit nachtragen (auch Timer rückwirkend), Mittagspause, Fokus mit Pomodoro und Musik (Spotify oder Internetradio), Tag abschließen mit ManageEngine-Worklogs, offenen Tagen und Liste für SAP, Kunden, Leerlauf-Nachfrage, Schnell erfassen (Strg+Alt+Leertaste), Symbol im Infobereich der Taskleiste mit Timer-Menü, tägliche Sicherung und Claude (MCP) mit Tagesübersicht, Aufgaben, Timer, Zeitauswertung, Tagesabschluss, Kunden, Standardaufgaben und Pause. Es folgen Woche, Kalender mit Outlook, Rückblick, Ziele, Krank/Urlaub, Befehlszeile, Mails, Meetings, Stream Deck und automatische Updates.
+
+Spotify unter Windows: Die Spotify-App hat dort keine Skriptschnittstelle. Tagwerk öffnet den eingefügten Link in Spotify und steuert Wiedergabe, Pause und nächsten Titel über die Windows-Mediensteuerung (ohne Spotify-Sitzung über die Medientasten); den laufenden Titel liest es von dort.
+
+Herunterladen: GitHub baut bei jeder Änderung unter `windows/` den Installer und legt ihn unter **Releases › „Tagwerk für Windows – aktueller Stand“** ab: <https://github.com/boberbeck/todo/releases/download/aktuell-windows/Tagwerk-Setup.exe>. Windows SmartScreen warnt beim ersten Start, weil der Installer nicht signiert ist: „Weitere Informationen“ › „Trotzdem ausführen“. Claude Desktop: Einstellungen › Claude › „Bei Claude Desktop eintragen“, danach Claude Desktop neu starten.
+
+Selbst bauen: `cd windows && npm ci && npm test && npm run dist` (auf Windows; der Installer liegt dann in `windows/release/`).
+
 ## Herunterladen (ohne selbst zu bauen)
 
 GitHub baut die App bei jedem Push und legt sie unter **Releases › „Tagwerk – aktueller Stand“** ab.
