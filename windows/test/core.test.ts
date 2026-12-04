@@ -267,3 +267,22 @@ describe("Befehlszeile", () => {
     expect(Q.suggestions("", running).some((s) => s.action.kind === "stop")).toBe(true);
   });
 });
+
+describe("Claude-Werkzeuge für Abwesenheit, Ziele und Pause", () => {
+  it("trägt krank ein, legt Ziele an und schneidet Pausen heraus", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tagwerk-mcp2-"));
+    const store = new Store(path.join(dir, "tagwerk.sqlite"));
+    const tools = new TagwerkTools(store, () => at(13));
+    const task = makeTask({ title: "Offen", plannedDate: day });
+    store.saveTask(task);
+    store.saveEntry(makeEntry({ taskID: task.id, start: at(11), end: at(13) }));
+    expect(tools.call("pause_eintragen", { von: "12:00", bis: "12:30" })).toContain("eingetragen");
+    const entries = store.load().entries.sort((a, b) => a.start - b.start);
+    expect(entries.map((e) => [e.start, e.end])).toEqual([[at(11), at(12)], [at(12, 30), at(13)]]);
+    expect(tools.call("abwesenheit_eintragen", { art: "krank" })).toContain("verschoben");
+    expect(store.load().tasks.find((t) => t.id === task.id)?.plannedDate).toBe("2026-11-20");
+    expect(tools.call("ziel_anlegen", { titel: "AZ-305", stunden: 20, zieldatum: "2026-12-19" })).toContain("AZ-305");
+    expect(tools.call("ziele", {})).toContain("von 20:00 h");
+    store.close();
+  });
+});

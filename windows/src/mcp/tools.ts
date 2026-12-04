@@ -1,5 +1,7 @@
 // Werkzeuge für Claude (MCP), gleiche Namen und Parameter wie in der Mac-App (TagwerkTools.swift).
+import * as A from "../core/absence";
 import * as B from "../core/booking";
+import * as G from "../core/goals";
 import * as D from "../core/localDate";
 import * as Plan from "../core/dayPlan";
 import * as Timer from "../core/timerLogic";
@@ -81,6 +83,21 @@ export class TagwerkTools {
         { anlegen: text("Titel einer neuen Standardaufgabe") }),
       tool("pause_starten", "Mittagspause jetzt: hält den laufenden Timer an. Die Pause zählt nicht als Arbeitszeit."),
       tool("pause_beenden", "Beendet die laufende Mittagspause.", { weiter: flag("Standard true: danach mit der Aufgabe von vor der Pause weiter") }),
+      tool("pause_eintragen", "Die Mittagspause (oder eine andere längere Pause, mindestens 5 Minuten) nachtragen.", {
+        datum: text("Tag, Standard: heute"), von: text("Beginn, z. B. 12:00"), bis: text("Ende, z. B. 12:30"),
+      }, ["von", "bis"]),
+      tool("abwesenheit_eintragen", "Krank- oder Urlaubstag eintragen, auch für mehrere Tage (Wochenenden zählen nicht). Offene Aufgaben dieser Tage rücken auf den nächsten Arbeitstag, das Wochenziel wird kleiner.", {
+        art: choice(["krank", "urlaub"], "krank oder urlaub"), von: text("Erster Tag, Standard: heute"), bis: text("Letzter Tag, Standard: wie von"),
+        halber_tag: flag("Nur ein halber Tag (nur bei einem einzelnen Tag)"), notiz: text("Notiz"),
+      }, ["art"]),
+      tool("abwesenheiten", "Krank- und Urlaubstage in einem Zeitraum.", { von: text("Erster Tag"), bis: text("Letzter Tag") }),
+      tool("abwesenheit_entfernen", "Einen eingetragenen Krank- oder Urlaubstag wieder entfernen.", { datum: text("Der Tag, z. B. heute oder 2026-11-24") }, ["datum"]),
+      tool("ziele", "Lange Ziele über Wochen (z. B. „AZ-305 bestehen“) mit Zieldatum, Stundenziel, erfasster Zeit, nötigem Tempo und offenen Aufgaben.", { alle: flag("true = auch erreichte Ziele") }),
+      tool("ziel_anlegen", "Ein langes Ziel anlegen, auf das Aufgaben einzahlen.", {
+        titel: text("Titel"), zieldatum: text("Bis wann"), stunden: number("Stundenziel"),
+      }, ["titel"]),
+      tool("wochenziele", "Wochenziele einer Woche (Standard: diese Woche).", { woche: text("Ein Tag in der gewünschten Woche") }),
+      tool("wochenziel_anlegen", "Ein Wochenziel anlegen.", { titel: text("Titel"), woche: text("Ein Tag in der Woche, Standard: diese Woche") }, ["titel"]),
     ];
   }
 
@@ -102,6 +119,14 @@ export class TagwerkTools {
       case "standardaufgaben": return this.standing(args);
       case "pause_starten": return this.startBreak();
       case "pause_beenden": return this.endBreak(args);
+      case "pause_eintragen": return this.addBreak(args);
+      case "abwesenheit_eintragen": return this.addAbsence(args);
+      case "abwesenheiten": return this.absences(args);
+      case "abwesenheit_entfernen": return this.removeAbsence(args);
+      case "ziele": return this.goals(args);
+      case "ziel_anlegen": return this.createGoal(args);
+      case "wochenziele": return this.weeklyGoals(args);
+      case "wochenziel_anlegen": return this.createWeeklyGoal(args);
       default: throw new ToolError(`Unbekanntes Werkzeug: ${name}`);
     }
   }
@@ -386,6 +411,103 @@ export class TagwerkTools {
     const list = Plan.standing(data.tasks);
     if (!list.length) return "Keine Standardaufgaben.";
     return list.map((t) => `- [${t.id.slice(0, 8)}] ${t.title}: heute ${format(trackedTaskOn(t.id, this.today, data.entries, now))} h`).join("\n");
+  }
+
+  private clockOn(day: string, value: unknown): number {
+    const m = String(value ?? "").trim().match(/^(\d{1,2})(?::(\d{2}))?$/);
+    if (!m) throw new ToolError(`Uhrzeit nicht verstanden: ${value}`);
+    return D.at(day, Number(m[1]) * 60 + Number(m[2] ?? 0));
+  }
+
+  private addBreak(args: Args): string {
+    const day = this.day(args.datum, this.today);
+    const start = this.clockOn(day, args.von);
+    const end = this.clockOn(day, args.bis);
+    if (end - start < 5 * 60_000) throw new ToolError("Eine Pause dauert mindestens 5 Minuten.");
+    this.store.saveBreak({ id: newID(), start, end, note: "", resumeTaskID: null });
+    // Erfasste Arbeit in dieser Zeit herausschneiden
+    for (const entry of this.store.load().entries) {
+      const entryEnd = entry.end ?? this.now();
+      if (entry.start >= end || entryEnd <= start) continue;
+      if (entry.start >= start && entryEnd <= end) this.store.deleteEntry(entry.id);
+      else if (entry.start < start && entryEnd > end) {
+        this.store.saveEntry({ ...entry, end: start });
+        this.store.saveEntry(makeEntry({ taskID: entry.taskID, start: end, end: entry.end }));
+      } else if (entry.start < start) this.store.saveEntry({ ...entry, end: start });
+      else this.store.saveEntry({ ...entry, start: end });
+    }
+    return `Pause am ${D.shortLabel(day)} von ${String(args.von)} bis ${String(args.bis)} eingetragen.`;
+  }
+
+  private addAbsence(args: Args): string {
+    const kind = String(args.art ?? "").toLowerCase().startsWith("u") ? "vacation" : "sick";
+    const from = this.day(args.von, this.today);
+    const through = this.day(args.bis, from);
+    const existing = this.store.load().absences;
+    const created = A.make(kind, from, through, args.halber_tag === true, String(args.notiz ?? "")).filter((a) => !existing.some((x) => x.day === a.day));
+    for (const absence of created) this.store.saveAbsence(absence);
+    // Offene Aufgaben dieser Tage auf den nächsten Arbeitstag
+    let moved = 0;
+    const all = this.store.load();
+    for (const absence of created.filter((a) => !a.halfDay)) {
+      const target = A.nextWorkingDay(absence.day, all.absences);
+      for (const task of Plan.tasksFor(absence.day, all.tasks).filter((t) => !isDone(t) && !t.isStanding)) {
+        this.store.saveTask({ ...task, plannedDate: target, scheduledStart: null });
+        moved++;
+      }
+    }
+    if (!created.length) return "Für diese Tage ist schon etwas eingetragen.";
+    return `${kind === "sick" ? "Krank" : "Urlaub"} eingetragen: ${created.map((a) => D.shortLabel(a.day)).join(", ")}${moved ? `; ${moved} offene Aufgabe(n) verschoben` : ""}.`;
+  }
+
+  private absences(args: Args): string {
+    const from = this.day(args.von, D.startOfWeek(this.today));
+    const to = this.day(args.bis, D.addDays(from, 30));
+    const list = this.store.load().absences.filter((a) => a.day >= from && a.day <= to).sort((a, b) => (a.day < b.day ? -1 : 1));
+    if (!list.length) return "Keine Krank- oder Urlaubstage in diesem Zeitraum.";
+    return list.map((a) => `- ${D.shortLabel(a.day)}: ${a.kind === "sick" ? "krank" : "Urlaub"}${a.halfDay ? " (halber Tag)" : ""}${a.note ? ` · ${a.note}` : ""}`).join("\n");
+  }
+
+  private removeAbsence(args: Args): string {
+    const day = this.day(args.datum);
+    const list = this.store.load().absences.filter((a) => a.day === day);
+    for (const a of list) this.store.deleteAbsence(a.id);
+    return list.length ? `Entfernt: ${D.shortLabel(day)}.` : "An diesem Tag war nichts eingetragen.";
+  }
+
+  private goals(args: Args): string {
+    const data = this.store.load();
+    const goals = G.sorted(data.longGoals).filter((g) => args.alle === true || !g.isDone);
+    if (!goals.length) return "Keine langen Ziele.";
+    return goals.map((g) => {
+      const p = G.progress(g, data.tasks, data.entries, this.today, this.now());
+      return `- [${g.id.slice(0, 8)}] ${g.title}${g.isDone ? " ✓" : ""}: ${format(p.trackedMs)} h${p.targetMinutes ? ` von ${formatMinutes(p.targetMinutes)} h` : ""}` +
+        `${g.dueDate ? ` · bis ${g.dueDate}` : ""}${p.minutesPerWeekNeeded ? ` · ≈ ${formatMinutes(p.minutesPerWeekNeeded)} h pro Woche nötig` : ""} · ${p.openTasks} offen${p.isBehind ? " · im Verzug" : ""}`;
+    }).join("\n");
+  }
+
+  private createGoal(args: Args): string {
+    const title = String(args.titel ?? "").trim();
+    if (!title) throw new ToolError("Titel fehlt");
+    const goal = { id: newID(), title, customerID: null, dueDate: args.zieldatum ? this.day(args.zieldatum) : null,
+      targetMinutes: typeof args.stunden === "number" ? Math.round(args.stunden * 60) : null, notes: "", isDone: false, completedAt: null, createdAt: this.now() };
+    this.store.saveLongGoal(goal);
+    return `Ziel angelegt: [${goal.id.slice(0, 8)}] ${title}`;
+  }
+
+  private weeklyGoals(args: Args): string {
+    const monday = D.startOfWeek(this.day(args.woche, this.today));
+    const list = this.store.load().goals.filter((g) => g.weekStart === monday);
+    if (!list.length) return `Keine Wochenziele für die Woche ab ${D.shortLabel(monday)}.`;
+    return list.map((g) => `- ${g.isDone ? "✓ " : ""}${g.title}`).join("\n");
+  }
+
+  private createWeeklyGoal(args: Args): string {
+    const title = String(args.titel ?? "").trim();
+    if (!title) throw new ToolError("Titel fehlt");
+    const monday = D.startOfWeek(this.day(args.woche, this.today));
+    this.store.saveWeeklyGoal({ id: newID(), weekStart: monday, customerID: null, title, isDone: false, createdAt: this.now() });
+    return `Wochenziel für die Woche ab ${D.shortLabel(monday)}: ${title}`;
   }
 
   private startBreak(): string {
