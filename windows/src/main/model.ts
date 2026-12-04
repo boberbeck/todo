@@ -49,6 +49,8 @@ export class Model {
   isSendingBookings = false;
   toast: { id: number; text: string } | null = null;
   idlePrompt: { since: number; minutes: number } | null = null;
+  /** Stand der automatischen Updates (setzt der Hauptprozess) */
+  update: import("./updater").UpdateState | null = null;
   today: string = D.today();
   private lastTicketSync = 0;
   private dataVersion = 0;
@@ -95,6 +97,8 @@ export class Model {
       version: this.host.version,
       claudeConfigured: this.host.claudeConfigured(),
       idlePrompt: this.idlePrompt,
+      update: this.update,
+      hasGitHubToken: !!this.host.getSecret("github"),
     };
   }
 

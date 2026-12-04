@@ -29,7 +29,7 @@ export function Settings({ state }: { state: AppState }) {
         <div className="faint small" style={{ padding: "0 12px" }}>Tagwerk {state.version} für Windows</div>
       </div>
       <div className="settings-body">
-        {tab === "Allgemein" && <General s={s} set={set} />}
+        {tab === "Allgemein" && <General s={s} set={set} state={state} />}
         {tab === "Fokus" && <FocusSettings s={s} set={set} />}
         {tab === "ManageEngine" && <ManageEngine state={state} set={set} />}
         {tab === "Claude" && <ClaudeSettings state={state} />}
@@ -40,7 +40,7 @@ export function Settings({ state }: { state: AppState }) {
   );
 }
 
-function General({ s, set }: { s: S; set: (p: Partial<S>) => void }) {
+function General({ s, set, state }: { s: S; set: (p: Partial<S>) => void; state: AppState }) {
   const [autoStart, setAutoStart] = useState(false);
   useEffect(() => { void call("autoStart").then((v) => setAutoStart(!!v)); }, []);
   return (
@@ -83,6 +83,7 @@ function General({ s, set }: { s: S; set: (p: Partial<S>) => void }) {
         <span className="lbl">Mit Windows starten</span>
         <Switch on={autoStart} onChange={(v) => { setAutoStart(v); void call("setAutoStart", v); }} />
       </div>
+      <Updates state={state} s={s} set={set} />
       <p className="note">Das Kürzel öffnet von überall ein kleines Fenster für neue Aufgaben, z. B. „Control+Alt+Space“. Im Infobereich der Taskleiste (unten rechts) zeigt Tagwerk die laufende Zeit; ein Klick öffnet das Fenster, ein Rechtsklick das Menü mit Stoppen, Mittagspause und anderen Aufgaben.</p>
     </>
   );
@@ -303,6 +304,37 @@ function Log() {
       <h3>Protokoll</h3>
       <div className="codebox" style={{ maxHeight: 520 }}>{text || "Noch keine Einträge."}</div>
       <button className="btn small" style={{ marginTop: 6 }} onClick={() => call("copy", text)}>Kopieren</button>
+    </>
+  );
+}
+
+function Updates({ state, s, set }: { state: AppState; s: S; set: (p: Partial<S>) => void }) {
+  const [token, setToken] = useState("");
+  const u = state.update;
+  return (
+    <>
+      <h3>Updates</h3>
+      <div className="form">
+        <span className="lbl">Stand</span>
+        <span className="mono muted">{u?.current ?? "?"}</span>
+        <span className="lbl">GitHub-Schlüssel</span>
+        <div style={{ display: "flex", gap: 8 }}>
+          <input className="field" type="password" placeholder={state.hasGitHubToken ? "gespeichert (zum Ändern neu eingeben)" : "Fine-grained token, nur dieses Repository, Contents: Read-only"} value={token} onChange={(e) => setToken(e.target.value)} />
+          <button className="btn" disabled={!token.trim()} onClick={() => { void call("setGitHubToken", token); setToken(""); }}>Sichern</button>
+          <button className="btn ghost" onClick={() => call("openExternal", "https://github.com/settings/personal-access-tokens/new")}>Anlegen …</button>
+        </div>
+        <span className="lbl">Regelmäßig nach Updates schauen</span>
+        <Switch on={s.updateAuto} onChange={(v) => set({ updateAuto: v })} />
+        <span className="lbl">Ohne Nachfrage installieren</span>
+        <Switch on={s.updateAutoInstall} onChange={(v) => set({ updateAutoInstall: v })} />
+      </div>
+      <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 10 }}>
+        <button className="btn" disabled={u?.checking || u?.installing} onClick={() => call("checkUpdate")}>{u?.checking ? "Prüft …" : "Jetzt prüfen"}</button>
+        {u?.available && <button className="btn primary" disabled={u.installing} onClick={() => call("installUpdate")}>{u.installing ? "Wird installiert …" : "Jetzt aktualisieren"}</button>}
+        {u?.status && <span className="small muted">{u.status}</span>}
+      </div>
+      {u?.available?.changes.length ? <ul className="small muted">{u.available.changes.map((c, i) => <li key={i}>{c}</li>)}</ul> : null}
+      <p className="note">Tagwerk schaut stündlich im Release „aktuell-windows“ nach. Ohne Nachfrage setzt es eine neue Fassung ein, sobald du ein paar Minuten nichts eingibst und kein Pomodoro läuft; Tagwerk startet dann kurz neu, ein laufender Timer zählt weiter.</p>
     </>
   );
 }

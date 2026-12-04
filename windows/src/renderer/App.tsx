@@ -6,6 +6,7 @@ import type { UUID } from "../core/models";
 import { bridge, call, useAppState, useNow } from "./api";
 import { chime } from "./chime";
 import { Dialog, Icon } from "./components/common";
+import { CommandBar } from "./components/CommandBar";
 import { LogTimeDialog, TaskDetail, TicketDialog } from "./components/dialogs";
 import type { TaskActions } from "./components/tasks";
 import { Calendar } from "./views/Calendar";
@@ -46,6 +47,7 @@ export function App() {
   const [route, go] = useRoute();
   const [detail, setDetail] = useState<UUID | null>(null);
   const [ticket, setTicket] = useState<UUID | null>(null);
+  const [commandBar, setCommandBar] = useState(false);
   const [logTime, setLogTime] = useState<{ taskID: UUID | null; start?: number; end?: number } | null>(null);
   const volume = state?.settings.pomodoroVolume ?? 0.8;
 
@@ -58,6 +60,7 @@ export function App() {
   }, [state?.toast?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      if (e.ctrlKey && e.key.toLowerCase() === "k") { e.preventDefault(); setCommandBar(true); }
       if (e.ctrlKey && e.key === "1") go("/");
       if (e.ctrlKey && e.key === "2") go("/week");
       if (e.ctrlKey && e.key === "3") go("/calendar");
@@ -91,6 +94,7 @@ export function App() {
           {NAV.map((n) => <button key={n.route} className={base === n.route || (n.route === "/" && route === "/") ? "active" : ""} onClick={() => go(n.route)}>{n.label}</button>)}
         </div>
         <span className="spacer" />
+        <button className="btn small ghost" title="Befehlszeile (Strg+K)" onClick={() => setCommandBar(true)}>Strg+K</button>
         {onBreak ? (
           <div className="timerpill break">
             <Icon name="cup" size={15} /><span className="title">Mittagspause</span>
@@ -130,6 +134,13 @@ export function App() {
             <button className="btn primary" onClick={() => call("resolveIdle", "keep")}>Zeit behalten</button>
           </div>
         </Dialog>
+      )}
+      {commandBar && <CommandBar state={state} onClose={() => setCommandBar(false)} go={go} />}
+      {state.update?.available && !state.settings.updateAutoInstall && !state.update.installing && (
+        <div className="toast" style={{ display: "flex", gap: 10, alignItems: "center" }}>
+          Neue Fassung von Tagwerk ({state.update.available.commit})
+          <button className="btn small primary" onClick={() => call("installUpdate")}>Jetzt aktualisieren</button>
+        </div>
       )}
       {state.toast && <div className="toast">{state.toast.text}</div>}
     </div>

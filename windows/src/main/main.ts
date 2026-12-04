@@ -11,6 +11,7 @@ import { log, setLogFile, tail } from "./log";
 import { Model } from "./model";
 import { Secrets } from "./secrets";
 import * as Spotify from "./spotify";
+import { Updater } from "./updater";
 
 const isDev = !app.isPackaged;
 let mainWindow: BrowserWindow | null = null;
@@ -19,6 +20,8 @@ let tray: Tray | null = null;
 let model: Model;
 let quitting = false;
 let broadcastTimer: NodeJS.Timeout | null = null;
+let updater: Updater;
+let secretsStore: Secrets;
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -257,6 +260,9 @@ function commands(): Record<string, (...args: any[]) => unknown> {
     spotifyPause: () => Spotify.pause(),
     spotifyNext: () => Spotify.next(),
     setAutoStart: (enabled) => app.setLoginItemSettings({ openAtLogin: !!enabled }),
+    checkUpdate: () => updater.check(),
+    installUpdate: () => updater.install(() => { quitting = true; }),
+    setGitHubToken: (value) => { secretsStore.set("github", String(value).trim()); void updater.check(); broadcast(); },
     autoStart: () => app.getLoginItemSettings().openAtLogin,
   };
 }
@@ -271,6 +277,7 @@ app.whenReady().then(() => {
   const dataDir = process.env.TAGWERK_DATA || app.getPath("userData");
   setLogFile(dataDir);
   const secrets = new Secrets(path.join(dataDir, "zugang.bin"));
+  secretsStore = secrets;
   model = new Model({
     dataDir,
     version: app.getVersion(),
@@ -282,7 +289,9 @@ app.whenReady().then(() => {
     changed: () => broadcast(),
     claudeConfigured: () => Claude.isConfigured(),
   });
-  log("info", "Start", `Tagwerk ${app.getVersion()} für Windows, Daten: ${model.store.file}`);
+  updater = new Updater(() => secrets.get("github"), () => { model.update = updater.state; broadcast(); }, (level, message) => log(level, "Update", message));
+  model.update = updater.state;
+  log("info", "Start", `Tagwerk ${app.getVersion()} (${updater.state.current}) für Windows, Daten: ${model.store.file}`);
 
   ipcMain.handle("state", () => model.state());
   ipcMain.handle("call", async (_event, name: string, args: unknown[]) => {
@@ -309,6 +318,16 @@ app.whenReady().then(() => {
     }
   }, 1000);
   setInterval(() => model.idleDetected(powerMonitor.getSystemIdleTime()), 30_000);
+  // Updates: beim Start (nach einer Minute) und dann stündlich; installiert wird still, wenn gerade nichts los ist
+  const checkUpdates = () => { if (model.settings.updateAuto && app.isPackaged) void updater.check(); };
+  setTimeout(checkUpdates, 60_000);
+  setInterval(checkUpdates, 3_600_000);
+  setInterval(() => {
+    const quiet = powerMonitor.getSystemIdleTime() >= 180 && !model.pomodoro && !model.idlePrompt;
+    if (model.settings.updateAuto && model.settings.updateAutoInstall && updater.state.available && !updater.state.installing && quiet) {
+      void updater.install(() => { quitting = true; });
+    }
+  }, 30_000);
   setInterval(updateTray, 30_000);
   powerMonitor.on("resume", () => model.idleDetected(powerMonitor.getSystemIdleTime()));
 

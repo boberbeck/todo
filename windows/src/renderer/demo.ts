@@ -50,6 +50,8 @@ export function demoState(): AppState {
     version: "0.1.0",
     claudeConfigured: false,
     idlePrompt: null,
+    update: { current: "demo", available: null, status: "Tagwerk ist aktuell.", checking: false, installing: false, lastCheck: null },
+    hasGitHubToken: false,
   };
 }
 

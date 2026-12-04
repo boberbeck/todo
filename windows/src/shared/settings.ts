@@ -35,6 +35,8 @@ export interface Settings {
   radioStation: string;
   musicAutoPlay: boolean;
   musicPauseWithTimer: boolean;
+  updateAuto: boolean;
+  updateAutoInstall: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -70,6 +72,8 @@ export const DEFAULT_SETTINGS: Settings = {
   radioStation: "dronezone",
   musicAutoPlay: true,
   musicPauseWithTimer: true,
+  updateAuto: true,
+  updateAutoInstall: true,
 };
 
 export const CUSTOMER_COLORS = ["#7a95c8", "#c9a55a", "#7faf8a", "#9a8cc4", "#c58a9b", "#6aafb0", "#b9836b", "#9da66a"];

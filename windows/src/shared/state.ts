@@ -2,6 +2,7 @@
 import type { OpenDay } from "../core/booking";
 import type { Snapshot, UUID } from "../core/models";
 import type { PomodoroState } from "../core/pomodoro";
+import type { UpdateState } from "../main/updater";
 import type { Settings } from "./settings";
 
 export interface AppState {
@@ -22,6 +23,8 @@ export interface AppState {
   version: string;
   claudeConfigured: boolean;
   idlePrompt: { since: number; minutes: number } | null;
+  update: UpdateState | null;
+  hasGitHubToken: boolean;
 }
 
 /** Befehle, die das Fenster an den Hauptprozess schickt (Name → Argumente). */

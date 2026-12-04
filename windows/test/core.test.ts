@@ -243,3 +243,27 @@ describe("Krank, Urlaub und Ziele", () => {
     expect(p.openTasks).toBe(1);
   });
 });
+
+import * as Q from "../src/core/quickCommand";
+
+describe("Befehlszeile", () => {
+  const ctxFor = (tasks: ReturnType<typeof makeTask>[], running: string | null = null) => ({
+    tasks, customers: [{ id: "K", name: "Müller Logistik", colorIndex: 0, isArchived: false, createdAt: 0, manageEngineAccount: null, folderPath: null }],
+    today: day, now: at(11), runningTaskID: running, lunchRunning: false, absentToday: false, trackedTodayMs: 0,
+  });
+  it("versteht Starten, Nachtragen, seit, morgen, krank und wechseln", () => {
+    const vpn = makeTask({ title: "VPN-Störung prüfen", plannedDate: day });
+    const angebot = makeTask({ title: "Angebot schreiben", plannedDate: day });
+    const ctx = ctxFor([vpn, angebot]);
+    expect(Q.suggestions("vpn", ctx)[0].action).toEqual({ kind: "start", id: vpn.id });
+    const log = Q.suggestions("45m Telefonat Müller", ctx).find((s) => s.id === "log-new")!;
+    expect(log.action).toMatchObject({ kind: "log", minutes: 45, customerID: "K", title: "Telefonat Müller" });
+    const since = Q.suggestions("seit 9:30 Angebot", ctx)[0];
+    expect(since.action).toMatchObject({ kind: "startSince", taskID: angebot.id, since: at(9, 30) });
+    expect(Q.suggestions("morgen Bericht 30m", ctx)[0].action).toMatchObject({ kind: "add", day: "2026-11-20", estimateMinutes: 30, title: "Bericht" });
+    expect(Q.absence("krank bis freitag", "2026-11-17")).toEqual({ kind: "sick", from: "2026-11-17", through: "2026-11-20", halfDay: false });
+    const running = ctxFor([vpn, angebot], vpn.id);
+    expect(Q.suggestions("wechseln zu angebot", running)[0].action).toEqual({ kind: "switchRunning", id: angebot.id });
+    expect(Q.suggestions("", running).some((s) => s.action.kind === "stop")).toBe(true);
+  });
+});
