@@ -1,6 +1,7 @@
 // Zentraler Zustand der Windows-App im Hauptprozess (wie AppModel auf dem Mac): hält alle Daten im Speicher und
 // schreibt jede Änderung sofort in die Datenbank. Das Fenster rechnet Ansichten selbst aus und schickt nur Befehle.
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import * as A from "../core/absence";
 import * as B from "../core/booking";
@@ -8,13 +9,14 @@ import * as Free from "../core/freeTime";
 import * as D from "../core/localDate";
 import * as Plan from "../core/dayPlan";
 import * as ME from "../core/manageEngine";
+import * as MT from "../core/meetings";
 import * as P from "../core/pomodoro";
 import * as Timer from "../core/timerLogic";
 import { splitTitle } from "../core/durationParser";
 import { decodeEntities } from "../core/htmlText";
 import {
   hasTicket, isDone, linkedTicketKey, linkedTicketNumber, makeCustomer, makeEntry, makeTask, newID, resolved,
-  type AbsenceKind, type Booking, type Customer, type LongGoal, type Snapshot, type TaskItem, type TimeEntry, type UUID,
+  type AbsenceKind, type Booking, type Customer, type LongGoal, type Meeting, type Snapshot, type TaskItem, type TimeEntry, type UUID,
   type WeeklyGoal, type WorkBreak,
 } from "../core/models";
 import { Store, inspectDatabase } from "../core/store";
@@ -575,6 +577,119 @@ export class Model {
       this.persist(next);
     }
     this.changed();
+  }
+
+  // MARK: Meetings und Kundenordner
+
+  meeting(id: UUID | null | undefined): Meeting | undefined {
+    return id ? this.data.meetings.find((m) => m.id === id) : undefined;
+  }
+
+  tasksFromMeeting(id: UUID): TaskItem[] {
+    return this.data.tasks.filter((t) => t.meetingID === id).sort((a, b) => a.createdAt - b.createdAt);
+  }
+
+  /** Meeting-Fenster für eine Aufgabe: das Meeting, aus dem sie stammt, oder der Termin, aus dem sie erfasst wurde. */
+  meetingContextForTask(taskID: UUID): MT.MeetingContext | null {
+    const task = this.task(taskID);
+    if (!task) return null;
+    const meeting = this.meeting(task.meetingID);
+    if (meeting) return MT.contextFromMeeting(meeting);
+    if (task.source !== "calendar" || !task.externalID) return null;
+    const event = this.events.find((e) => e.id === task.externalID);
+    if (event) return MT.contextFromEvent(event);
+    const saved = this.data.meetings.find((m) => m.eventID === task.externalID);
+    if (saved) return MT.contextFromMeeting(saved);
+    const own = this.data.entries.filter((e) => e.taskID === task.id).sort((a, b) => a.start - b.start);
+    const start = own[0]?.start ?? task.completedAt ?? Date.now();
+    const end = own[own.length - 1]?.end ?? start + (task.estimateMinutes ?? 30) * 60_000;
+    return { meetingID: null, eventID: task.externalID, title: task.title, start, end };
+  }
+
+  /** Kunde, der für ein Meeting naheliegt: der gespeicherte, der der erfassten Aufgabe, sonst der zuletzt für diesen Titel gewählte. */
+  suggestedMeetingCustomer(context: MT.MeetingContext): UUID | null {
+    const meeting = MT.meetingFor(context, this.data.meetings);
+    if (meeting) return meeting.customerID;
+    if (context.eventID) {
+      const logged = this.data.tasks.find((t) => t.source === "calendar" && t.externalID === context.eventID);
+      if (logged?.customerID) return logged.customerID;
+    }
+    const remembered = this.settings.meetingCustomers[context.title.trim().toLowerCase()];
+    return remembered && this.data.customers.some((c) => c.id === remembered) ? remembered : null;
+  }
+
+  private persistMeeting(meeting: Meeting) {
+    this.store.saveMeeting(meeting);
+    const index = this.data.meetings.findIndex((m) => m.id === meeting.id);
+    if (index >= 0) this.data.meetings[index] = meeting;
+    else this.data.meetings.push(meeting);
+    this.markOwnWrite();
+  }
+
+  /** Legt das Meeting an oder ändert seinen Kunden; merkt sich den Kunden für diesen Termintitel. */
+  saveMeeting(context: MT.MeetingContext, customerID: UUID | null): Meeting {
+    const existing = MT.meetingFor(context, this.data.meetings);
+    const meeting: Meeting = existing
+      ? { ...existing, customerID }
+      : {
+        id: newID(), eventID: context.eventID, title: context.title, start: context.start, end: context.end, customerID,
+        transcriptPath: null, processedAt: null, createdAt: Date.now(),
+      };
+    this.persistMeeting(meeting);
+    this.updateSettings({ meetingCustomers: { ...this.settings.meetingCustomers, [context.title.trim().toLowerCase()]: customerID } });
+    this.changed();
+    return meeting;
+  }
+
+  /** Legt das Transkript als Datei im Ordner des Kunden ab (unter „Meetings“) und merkt sie am Meeting. */
+  storeTranscript(context: MT.MeetingContext, customerID: UUID | null, text: string): string {
+    const cleaned = MT.isVTT(text) ? MT.plainTranscript(text) : text.replace(/^\uFEFF/, "");
+    if (!cleaned.trim()) throw new Error("Das Transkript ist leer.");
+    const customer = this.data.customers.find((c) => c.id === customerID);
+    const folder = customer
+      ? path.join(this.ensureFolder(customer.id), MT.MEETINGS_FOLDER)
+      : path.join(this.host.dataDir, MT.MEETINGS_FOLDER);
+    fs.mkdirSync(folder, { recursive: true });
+    const meeting = this.saveMeeting(context, customerID);
+    const file = path.join(folder, MT.fileName(context.title, context.start));
+    fs.writeFileSync(file, MT.documentText(context.title, context.start, context.end, customer?.name ?? null, cleaned), "utf8");
+    this.persistMeeting({ ...meeting, transcriptPath: file });
+    this.host.log("info", "Meeting", `Transkript abgelegt (${cleaned.length} Zeichen)`);
+    this.changed();
+    return file;
+  }
+
+  /** Meeting ohne (weitere) Aufgaben abschließen. */
+  markMeetingProcessed(context: MT.MeetingContext) {
+    const meeting = MT.meetingFor(context, this.data.meetings);
+    if (!meeting || meeting.processedAt) return;
+    this.persistMeeting({ ...meeting, processedAt: Date.now() });
+    this.changed();
+  }
+
+  /** Basisordner für neue Kundenordner (Einstellungen › Claude), Standard „Kunden“ im Benutzerordner. */
+  get customerFoldersBase(): string {
+    return this.settings.customerFoldersBase.trim() || path.join(os.homedir(), "Kunden");
+  }
+
+  /** Ordner des Kunden; fehlt er, wird er im Basisordner angelegt (mit „Meetings“ und einer ersten CLAUDE.md). */
+  ensureFolder(customerID: UUID): string {
+    const customer = this.data.customers.find((c) => c.id === customerID);
+    if (!customer) throw new Error("Der Kunde wurde nicht gefunden.");
+    const folder = customer.folderPath?.trim() || path.join(this.customerFoldersBase, MT.folderName(customer.name));
+    fs.mkdirSync(path.join(folder, MT.MEETINGS_FOLDER), { recursive: true });
+    const instructions = path.join(folder, MT.INSTRUCTIONS_FILE);
+    if (!fs.existsSync(instructions)) fs.writeFileSync(instructions, MT.claudeInstructions(customer.name), "utf8");
+    if (customer.folderPath !== folder) {
+      this.updateCustomer(customer.id, { folderPath: folder });
+      this.host.log("info", "Kundenordner", "Angelegt bzw. verknüpft");
+    }
+    return folder;
+  }
+
+  /** Vorhandenen Ordner für den Kunden nehmen (oder die Verknüpfung lösen). */
+  setCustomerFolder(customerID: UUID, folder: string | null) {
+    this.updateCustomer(customerID, { folderPath: folder?.trim() || null });
   }
 
   // MARK: Outlook (klassische App über COM)

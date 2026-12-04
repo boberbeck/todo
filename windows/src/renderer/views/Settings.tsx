@@ -233,6 +233,8 @@ function ManageEngine({ state, set }: { state: AppState; set: (p: Partial<S>) =>
 
 function ClaudeSettings({ state }: { state: AppState }) {
   const [message, setMessage] = useState<string | null>(null);
+  const [base, setBase] = useState("");
+  useEffect(() => { void call("customerFoldersBase").then((v) => setBase(v ?? "")); }, [state.settings.customerFoldersBase]);
   const [snippet, setSnippet] = useState("");
   const [command, setCommand] = useState("");
   const [file, setFile] = useState("");
@@ -262,6 +264,18 @@ function ClaudeSettings({ state }: { state: AppState }) {
       <h3>Claude Code</h3>
       <div className="codebox">{command}</div>
       <button className="btn small" style={{ marginTop: 6 }} onClick={() => call("copy", command)}>Befehl kopieren</button>
+      <h3>Kundenordner und Meetings</h3>
+      <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+        <span className="mono small" style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis" }}>{base}</span>
+        <button className="btn small" onClick={() => call("chooseCustomerFoldersBase")}>Ändern …</button>
+        <button className="btn small ghost" onClick={() => call("showInFolder", base)}>Im Explorer</button>
+      </div>
+      <p className="note">
+        Hier legt Tagwerk je Kunde einen Ordner an (mit „Meetings“ und einer CLAUDE.md, die Claude Code sagt, wie es mit Tagwerk arbeitet).
+        Ein Klick auf einen Termin öffnet das Meeting: Transkript aus Teams (.vtt oder .docx) hineinziehen, es landet im Kundenordner.
+        „Mit Claude Code öffnen“ startet Claude Code dort, die Bitte steht schon da: Claude liest das Transkript, schlägt Aufgaben vor und legt sie nach deinem Okay an.
+        Auf der Kunden-Seite lässt sich auch ein vorhandener Ordner wählen.
+      </p>
     </>
   );
 }

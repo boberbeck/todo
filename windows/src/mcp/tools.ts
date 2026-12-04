@@ -5,10 +5,11 @@ import * as G from "../core/goals";
 import * as D from "../core/localDate";
 import * as Plan from "../core/dayPlan";
 import * as Timer from "../core/timerLogic";
+import fs from "node:fs";
 import { splitTitle } from "../core/durationParser";
 import {
   hasTicket, isDone, linkedTicketNumber, makeCustomer, makeEntry, makeTask, newID, resolved,
-  type Customer, type TaskItem, type UUID,
+  type Customer, type LongGoal, type Meeting, type TaskItem, type UUID,
 } from "../core/models";
 import type { Store } from "../core/store";
 import { format, formatMinutes, trackedOn, trackedTask, trackedTaskOn } from "../core/timeMath";
@@ -20,7 +21,11 @@ export const INSTRUCTIONS =
   "Eigene Aufgaben lassen sich einem Ticket aus ManageEngine zuordnen (Parameter ticket); die Zeit geht dann als Worklog dorthin. " +
   "Standardaufgaben (Werkzeug standardaufgaben, z. B. „Organisatorisches“) sind immer da und werden nie erledigt; " +
   "Zeit darauf erfasst man mit timer_starten und ihrer ID. Die Mittagspause zählt nicht als Arbeitszeit: pause_starten hält " +
-  "den Timer an, pause_beenden macht (auf Wunsch) mit derselben Aufgabe weiter. IDs aus den Antworten sind für Änderungen " +
+  "den Timer an, pause_beenden macht (auf Wunsch) mit derselben Aufgabe weiter. " +
+  "Lange Ziele (Werkzeug ziele) haben Zieldatum und Stundenziel; Aufgaben zahlen über den Parameter ziel darauf ein. " +
+  "Meetings mit Transkript legt der Nutzer in der App am Termin ab (Werkzeuge meetings und meeting_transkript). " +
+  "Aufgaben daraus legt aufgabe_anlegen mit dem Parameter meeting an: Kunde und Verweis aufs Meeting kommen dann von selbst. " +
+  "Schlage Aufgaben erst vor und lege sie nach Zustimmung an; ohne Aufgaben markiert meeting_erledigt das Meeting. IDs aus den Antworten sind für Änderungen " +
   "nötig; die ersten 8 Zeichen reichen. Datumsangaben: heute, morgen, gestern, JJJJ-MM-TT oder TT.MM.JJJJ. Gebucht wird nur in der App selbst.";
 
 type Args = Record<string, unknown>;
@@ -59,7 +64,17 @@ export class TagwerkTools {
         notizen: text("Notizen"),
         ticket: text("Ticketnummer aus ManageEngine; die Zeit geht dann auch als Worklog dorthin"),
         unteraufgabe_von: text("ID der übergeordneten Aufgabe; dann ist dies eine Unteraufgabe"),
+        ziel: text("Langes Ziel, auf das die Aufgabe einzahlt (Titel oder ID, siehe „ziele“)"),
+        meeting: text("ID des Meetings, aus dem die Aufgabe stammt; Kunde wird übernommen, das Meeting gilt dann als verarbeitet"),
       }, ["titel"]),
+      tool("meetings", "Meetings mit Transkript, neueste zuerst: Titel, Zeit, Kunde, ob schon Aufgaben daraus gemacht wurden.", {
+        kunde: text("Nur die Meetings dieses Kunden"),
+        nur_offen: flag("true = nur Meetings, aus denen noch keine Aufgaben gemacht wurden"),
+        limit: number("Höchstens so viele (Standard 20)"),
+      }),
+      tool("meeting_transkript", "Transkript eines Meetings lesen, mit Titel, Zeit, Kunde und den schon daraus angelegten Aufgaben.",
+        { id: text("ID des Meetings (die ersten 8 Zeichen reichen) oder ein Teil des Titels (dann das neueste passende)") }, ["id"]),
+      tool("meeting_erledigt", "Meeting als verarbeitet markieren, wenn keine (weiteren) Aufgaben daraus entstehen.", { id: text("ID des Meetings") }, ["id"]),
       tool("aufgabe_aendern", "Eine Aufgabe ändern: Titel, Notiz, Tag, Schätzung, Ticket, Beschreibung der Bearbeitung, Kunde oder erledigt.", {
         id: text("ID der Aufgabe (die ersten 8 Zeichen reichen)"),
         titel: text("Neuer Titel"),
@@ -70,6 +85,7 @@ export class TagwerkTools {
         beschreibung: text("Beschreibung der Bearbeitung (Text für den Worklog im Ticket)"),
         kunde: text("Kundenname; leer entfernt den Kunden"),
         erledigt: flag("true = erledigt, false = wieder offen"),
+        ziel: text("Langes Ziel (Titel oder ID); leer entfernt die Zuordnung"),
       }, ["id"]),
       tool("timer_starten", "Startet den Timer für eine Aufgabe. Ein laufender Timer wird dabei beendet.", { id: text("ID der Aufgabe") }, ["id"]),
       tool("timer_stoppen", "Stoppt den laufenden Timer."),
@@ -111,6 +127,9 @@ export class TagwerkTools {
       case "aufgaben": return this.listTasks(args);
       case "aufgabe_anlegen": return this.createTask(args);
       case "aufgabe_aendern": return this.changeTask(args);
+      case "meetings": return this.meetings(args);
+      case "meeting_transkript": return this.meetingTranscript(args);
+      case "meeting_erledigt": return this.meetingProcessed(args);
       case "timer_starten": return this.startTimer(args);
       case "timer_stoppen": return this.stopTimer();
       case "zeitauswertung": return this.report(args);
@@ -247,12 +266,15 @@ export class TagwerkTools {
       ? Plan.nextSortIndex(Plan.subtasksOf(parent.id, data.tasks))
       : day ? Plan.nextSortIndex(Plan.tasksFor(day, data.tasks)) : Plan.nextSortIndex(data.tasks.filter((t) => t.plannedDate === null));
     const ticket = String(args.ticket ?? "").replace(/^#/, "").trim();
+    const goal = args.ziel ? this.longGoal(args.ziel) : null;
+    const meeting = args.meeting ? this.meeting(args.meeting) : null;
     const task = makeTask({
-      title, customerID: customer?.id ?? null, plannedDate: day, sortIndex, parentID: parent?.id ?? null,
+      title, customerID: customer?.id ?? goal?.customerID ?? meeting?.customerID ?? null, plannedDate: day, sortIndex, parentID: parent?.id ?? null,
       estimateMinutes: typeof args.schaetzung_min === "number" ? Math.round(args.schaetzung_min) : minutes,
-      notes: String(args.notizen ?? ""), ticketNumber: ticket || null,
+      notes: String(args.notizen ?? ""), ticketNumber: ticket || null, longGoalID: goal?.id ?? null, meetingID: meeting?.id ?? null,
     });
     this.store.saveTask(task);
+    if (meeting && !meeting.processedAt) this.store.saveMeeting({ ...meeting, processedAt: this.now() });
     return `Angelegt: ${this.line(task, [...data.tasks, task], this.store.load().customers)}`;
   }
 
@@ -282,6 +304,7 @@ export class TagwerkTools {
       task.ticketTitle = null;
     }
     if (typeof args.kunde === "string") task.customerID = args.kunde.trim() ? this.customer(args.kunde, true)?.id ?? null : null;
+    if (typeof args.ziel === "string") task.longGoalID = args.ziel.trim() ? this.longGoal(args.ziel).id : null;
     if (typeof args.erledigt === "boolean") {
       task.status = args.erledigt ? "done" : "open";
       task.completedAt = args.erledigt ? this.now() : null;
@@ -530,5 +553,85 @@ export class TagwerkTools {
       return `Mittagspause beendet nach ${format(this.now() - open.start)} h. Weiter mit „${resume.title}“.`;
     }
     return `Mittagspause beendet nach ${format(this.now() - open.start)} h.`;
+  }
+
+  // MARK: Meetings
+
+  /** ID (Anfang reicht) oder ein Teil des Titels; bei mehreren passenden Titeln das neueste Meeting. */
+  private meeting(reference: unknown): Meeting {
+    const key = String(reference ?? "").trim();
+    if (!key) throw new ToolError("Bitte die ID des Meetings angeben.");
+    const meetings = this.store.load().meetings;
+    if (key.length >= 4) {
+      const matches = meetings.filter((m) => m.id.toLowerCase().startsWith(key.toLowerCase()));
+      if (matches.length === 1) return matches[0];
+      if (matches.length > 1) throw new ToolError(`Die ID „${key}“ ist nicht eindeutig.`);
+    }
+    const needle = key.toLowerCase();
+    const byTitle = meetings.filter((m) => m.title.toLowerCase().includes(needle)).sort((a, b) => b.start - a.start);
+    if (byTitle[0]) return byTitle[0];
+    throw new ToolError(`Kein Meeting „${key}“. Das Werkzeug meetings listet alle.`);
+  }
+
+  private longGoal(reference: unknown): LongGoal {
+    const key = String(reference ?? "").trim();
+    const goals = this.store.load().longGoals;
+    const byID = key.length >= 4 ? goals.filter((g) => g.id.toLowerCase().startsWith(key.toLowerCase())) : [];
+    if (byID.length === 1) return byID[0];
+    const found = goals.find((g) => g.title.toLowerCase() === key.toLowerCase()) ?? goals.find((g) => g.title.toLowerCase().includes(key.toLowerCase()));
+    if (!found) throw new ToolError(`Kein Ziel „${key}“. Das Werkzeug ziele listet alle.`);
+    return found;
+  }
+
+  private meetingLine(meeting: Meeting): string {
+    const data = this.store.load();
+    const clock = (ms: number) => new Date(ms).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+    const parts = [`[${meeting.id.slice(0, 8)}] ${meeting.title}`, `${D.dayOf(meeting.start)} ${clock(meeting.start)}–${clock(meeting.end)}`];
+    const customer = data.customers.find((c) => c.id === meeting.customerID);
+    if (customer) parts.push(`Kunde: ${customer.name}`);
+    const tasks = data.tasks.filter((t) => t.meetingID === meeting.id);
+    parts.push(tasks.length ? `${tasks.length} Aufgabe(n) daraus` : meeting.processedAt ? "verarbeitet, ohne Aufgaben" : "noch offen");
+    if (!meeting.transcriptPath) parts.push("ohne Transkript");
+    return parts.join(" · ");
+  }
+
+  private meetings(args: Args): string {
+    const data = this.store.load();
+    let list = data.meetings;
+    if (args.kunde) {
+      const customer = this.customer(args.kunde);
+      list = list.filter((m) => m.customerID === customer?.id);
+    }
+    if (args.nur_offen === true) list = list.filter((m) => !m.processedAt);
+    const limit = Math.max(1, Number(args.limit ?? 20) || 20);
+    const sorted = [...list].sort((a, b) => b.start - a.start).slice(0, limit);
+    if (!sorted.length) return args.nur_offen === true ? "Keine offenen Meetings." : "Keine Meetings mit Transkript.";
+    return [`${list.length} Meeting(s):`, ...sorted.map((m) => `- ${this.meetingLine(m)}`)].join("\n");
+  }
+
+  private meetingTranscript(args: Args): string {
+    const meeting = this.meeting(args.id);
+    if (!meeting.transcriptPath) throw new ToolError(`Zu „${meeting.title}“ ist kein Transkript abgelegt.`);
+    let text: string;
+    try {
+      text = fs.readFileSync(meeting.transcriptPath, "utf8");
+    } catch {
+      throw new ToolError(`Die Transkript-Datei fehlt: ${meeting.transcriptPath}`);
+    }
+    const limit = 300_000;
+    const cut = text.length > limit;
+    const data = this.store.load();
+    const tasks = data.tasks.filter((t) => t.meetingID === meeting.id);
+    const lines = [this.meetingLine(meeting), `Datei: ${meeting.transcriptPath}`];
+    if (tasks.length) lines.push("Schon angelegt:", ...tasks.map((t) => `- [${t.id.slice(0, 8)}] ${isDone(t) ? "✓ " : ""}${t.title}`));
+    lines.push("", cut ? text.slice(0, limit) : text);
+    if (cut) lines.push("", "(gekürzt)");
+    return lines.join("\n");
+  }
+
+  private meetingProcessed(args: Args): string {
+    const meeting = this.meeting(args.id);
+    if (!meeting.processedAt) this.store.saveMeeting({ ...meeting, processedAt: this.now() });
+    return `Erledigt: ${this.meetingLine({ ...meeting, processedAt: meeting.processedAt ?? this.now() })}`;
   }
 }

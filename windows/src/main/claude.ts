@@ -1,7 +1,9 @@
-// Claude Desktop für Windows: Tagwerk als MCP-Server eintragen (claude_desktop_config.json).
+// Claude Desktop für Windows: Tagwerk als MCP-Server eintragen (claude_desktop_config.json), Claude Code im Kundenordner öffnen.
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { app } from "electron";
+import { app, shell } from "electron";
+import { claudeDesktopLink, psQuote } from "../core/meetings";
 
 export const SERVER_NAME = "tagwerk";
 
@@ -58,4 +60,33 @@ export function claudeCodeCommand(): string {
   const entry = serverEntry();
   const env = Object.entries(entry.env).map(([k, v]) => `-e ${k}="${v}"`).join(" ");
   return `claude mcp add --scope user ${env} ${SERVER_NAME} -- "${entry.command}" "${entry.args[0]}"`;
+}
+
+/**
+ * Startet Claude Code in einem Ordner: in der Claude-App (neue Code-Sitzung, Bitte vorausgefüllt), sonst in einem
+ * PowerShell-Fenster mit dem Befehl „claude“.
+ */
+export async function openClaudeCode(folder: string, prompt: string | null): Promise<"app" | "terminal"> {
+  if (app.getApplicationNameForProtocol("claude://")) {
+    await shell.openExternal(claudeDesktopLink(prompt, folder));
+    return "app";
+  }
+  const script = [
+    `Set-Location -LiteralPath ${psQuote(folder)}`,
+    "Clear-Host",
+    "if (Get-Command claude -ErrorAction SilentlyContinue) {",
+    `  claude${prompt ? ` ${psQuote(prompt)}` : ""}`,
+    "} else {",
+    "  Write-Host 'Claude Code ist auf diesem Rechner nicht installiert (Befehl „claude“ fehlt).'",
+    "  Write-Host 'Installation: https://claude.ai/code'",
+    "}",
+  ].join("\r\n");
+  const file = path.join(app.getPath("temp"), `Tagwerk Claude ${Date.now().toString(36)}.ps1`);
+  // Mit BOM, damit Windows PowerShell die Umlaute richtig liest
+  fs.writeFileSync(file, `﻿${script}\r\n`, "utf8");
+  spawn("powershell.exe", ["-NoExit", "-ExecutionPolicy", "Bypass", "-File", file], {
+    cwd: folder, detached: true, stdio: "ignore", windowsHide: false,
+  }).unref();
+  setTimeout(() => fs.rm(file, { force: true }, () => undefined), 60_000);
+  return "terminal";
 }

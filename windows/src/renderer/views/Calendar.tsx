@@ -12,10 +12,11 @@ import { call } from "../api";
 import { ContextMenu } from "../components/common";
 import { visibleEvents } from "../components/events";
 import { WeekSwitcher } from "./Week";
+import { contextFromEvent, type MeetingContext } from "../../core/meetings";
 
 const HOUR = 48;
 
-export function Calendar({ state, now, onOpen, onLogTime }: { state: AppState; now: number; onOpen: (id: UUID) => void; onLogTime: (start: number, end: number) => void }) {
+export function Calendar({ state, now, onOpen, onLogTime, onMeeting }: { state: AppState; now: number; onOpen: (id: UUID) => void; onLogTime: (start: number, end: number) => void; onMeeting: (c: MeetingContext) => void }) {
   const [monday, setMonday] = useState(D.startOfWeek(D.today(now)));
   const [menu, setMenu] = useState<{ x: number; y: number; day: string } | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
@@ -93,8 +94,8 @@ export function Calendar({ state, now, onOpen, onLogTime }: { state: AppState; n
                   </div>
                 ))}
                 {events.map((e) => (
-                  <div key={e.id} title={`${e.showsTitle ? e.title : "belegt"} · Doppelklick: als Zeit übernehmen`}
-                    onDoubleClick={() => { if (e.end <= now && confirm(`„${e.showsTitle ? e.title : "Termin"}“ als erfasste Zeit übernehmen?`)) void call("logEvent", e.id); }}
+                  <div key={e.id} title={`${e.showsTitle ? e.title : "belegt"} · Klick: Meeting mit Transkript, als Zeit erfassen`}
+                    onClick={() => onMeeting(contextFromEvent(e))}
                     style={{ position: "absolute", top: y(Math.max(e.start, span.start)), height: Math.max(16, y(Math.min(e.end, span.end)) - y(Math.max(e.start, span.start))),
                       left: 3, right: 3, borderRadius: 6, background: "rgba(239,233,222,0.06)", border: "1px solid var(--border-strong)", color: "var(--secondary)",
                       padding: "2px 6px", fontSize: 12, overflow: "hidden", cursor: "pointer" }}>

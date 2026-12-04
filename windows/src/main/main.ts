@@ -14,6 +14,8 @@ import { Model } from "./model";
 import { Secrets } from "./secrets";
 import * as Spotify from "./spotify";
 import * as StreamDeck from "./streamdeck";
+import { transcriptText } from "./transcript";
+import { meetingPrompt, type MeetingContext } from "../core/meetings";
 import { Updater } from "./updater";
 
 const isDev = !app.isPackaged;
@@ -366,6 +368,58 @@ function commands(): Record<string, (...args: any[]) => unknown> {
     installUpdate: () => updater.install(() => { quitting = true; }),
     setGitHubToken: (value) => { secretsStore.set("github", String(value).trim()); void updater.check(); broadcast(); },
     autoStart: () => app.getLoginItemSettings().openAtLogin,
+    // Meetings und Kundenordner
+    meetingContextForTask: (taskID) => m.meetingContextForTask(taskID),
+    meetingSuggestedCustomer: (context: MeetingContext) => m.suggestedMeetingCustomer(context),
+    meetingSave: (context: MeetingContext, customerID) => m.saveMeeting(context, customerID ?? null),
+    meetingProcessed: (context: MeetingContext) => m.markMeetingProcessed(context),
+    meetingStoreText: (context: MeetingContext, customerID, text) => m.storeTranscript(context, customerID ?? null, String(text ?? "")),
+    meetingStoreClipboard: async (context: MeetingContext, customerID) => {
+      const text = await clipboard.readText();
+      if (!text.trim()) throw new Error("In der Zwischenablage ist kein Text.");
+      return m.storeTranscript(context, customerID ?? null, text);
+    },
+    meetingStoreBytes: (context: MeetingContext, customerID, name, bytes) =>
+      m.storeTranscript(context, customerID ?? null, transcriptText(String(name), Buffer.from(bytes as Uint8Array))),
+    meetingChooseFile: async (context: MeetingContext, customerID) => {
+      const result = await dialog.showOpenDialog(mainWindow!, {
+        title: "Transkript wählen (Teams .vtt oder .docx, Text)",
+        filters: [{ name: "Transkript", extensions: ["vtt", "docx", "txt", "md", "srt", "html", "htm"] }, { name: "Alle Dateien", extensions: ["*"] }],
+        properties: ["openFile"],
+      });
+      if (result.canceled || !result.filePaths[0]) return null;
+      const file = result.filePaths[0];
+      return m.storeTranscript(context, customerID ?? null, transcriptText(path.basename(file), fs.readFileSync(file)));
+    },
+    customerEnsureFolder: (customerID) => m.ensureFolder(customerID),
+    customerChooseFolder: async (customerID) => {
+      const result = await dialog.showOpenDialog(mainWindow!, { title: "Ordner für den Kunden wählen", properties: ["openDirectory", "createDirectory"] });
+      if (result.canceled || !result.filePaths[0]) return null;
+      m.setCustomerFolder(customerID, result.filePaths[0]);
+      return result.filePaths[0];
+    },
+    customerClearFolder: (customerID) => m.setCustomerFolder(customerID, null),
+    chooseCustomerFoldersBase: async () => {
+      const result = await dialog.showOpenDialog(mainWindow!, { title: "Basisordner für Kundenordner", properties: ["openDirectory", "createDirectory"] });
+      if (result.canceled || !result.filePaths[0]) return null;
+      m.updateSettings({ customerFoldersBase: result.filePaths[0] });
+      return result.filePaths[0];
+    },
+    customerFoldersBase: () => m.customerFoldersBase,
+    showInFolder: (target) => {
+      const file = String(target);
+      if (fs.existsSync(file) && fs.statSync(file).isDirectory()) void shell.openPath(file);
+      else shell.showItemInFolder(file);
+    },
+    openClaudeCode: async (customerID, meetingID) => {
+      const folder = customerID ? m.ensureFolder(customerID) : app.getPath("home");
+      const meeting = m.meeting(meetingID);
+      const how = await Claude.openClaudeCode(folder, meeting?.transcriptPath ? meetingPrompt(meeting) : null);
+      log("info", "Claude Code", meeting ? "Für ein Meeting geöffnet" : "Im Kundenordner geöffnet");
+      return how === "app"
+        ? "Claude öffnet eine neue Code-Sitzung im Ordner; die Bitte steht schon da (mit Enter senden)."
+        : "Claude Code startet in einem PowerShell-Fenster im Ordner.";
+    },
     // Stream Deck
     controlEnable: (enabled) => setControlEnabled(!!enabled),
     controlInstallPlugin: () => installStreamDeckPlugin(),

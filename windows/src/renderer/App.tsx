@@ -9,6 +9,8 @@ import { MusicProvider } from "./music";
 import { Dialog, Icon } from "./components/common";
 import { CommandBar } from "./components/CommandBar";
 import { LogTimeDialog, TaskDetail, TicketDialog } from "./components/dialogs";
+import { MeetingDialog } from "./components/meeting";
+import type { MeetingContext } from "../core/meetings";
 import type { TaskActions } from "./components/tasks";
 import { Calendar } from "./views/Calendar";
 import { Capture } from "./views/Capture";
@@ -50,6 +52,7 @@ export function App() {
   const [detail, setDetail] = useState<UUID | null>(null);
   const [ticket, setTicket] = useState<UUID | null>(null);
   const [commandBar, setCommandBar] = useState(false);
+  const [meeting, setMeeting] = useState<MeetingContext | null>(null);
   const [logTime, setLogTime] = useState<{ taskID: UUID | null; start?: number; end?: number } | null>(null);
   const volume = state?.settings.pomodoroVolume ?? 0.8;
 
@@ -87,6 +90,7 @@ export function App() {
     open: (id) => setDetail(id),
     assignTicket: (id) => setTicket(id),
     logTime: (id) => setLogTime({ taskID: id }),
+    openMeeting: (context) => setMeeting(context),
   };
   const run = running(state.data.entries);
   const runTask = run ? state.data.tasks.find((t) => t.id === run.taskID) : undefined;
@@ -123,15 +127,17 @@ export function App() {
       <div className="main">
         {base === "/" && <Start state={state} now={now} actions={actions} go={go} />}
         {base === "/week" && <Week state={state} now={now} actions={actions} />}
-        {base === "/calendar" && <Calendar state={state} now={now} onOpen={actions.open} onLogTime={(start, end) => setLogTime({ taskID: null, start, end })} />}
+        {base === "/calendar" && <Calendar state={state} now={now} onOpen={actions.open} onLogTime={(start, end) => setLogTime({ taskID: null, start, end })} onMeeting={actions.openMeeting} />}
         {base === "/review" && <Review state={state} now={now} />}
         {base === "/planning" && <Planning state={state} now={now} go={go} />}
         {base === "/focus" && <Focus state={state} now={now} actions={actions} />}
         {base === "/close" && <DayClose state={state} now={now} initialDay={route.split("/")[2]} onOpen={actions.open} />}
-        {base === "/customers" && <Customers state={state} now={now} />}
+        {base === "/customers" && <Customers state={state} now={now} onMeeting={actions.openMeeting} />}
         {base === "/settings" && <Settings state={state} />}
       </div>
-      {detail && <TaskDetail state={state} id={detail} onClose={() => setDetail(null)} onTicket={(id) => setTicket(id)} onLogTime={(id) => setLogTime({ taskID: id })} />}
+      {detail && <TaskDetail state={state} id={detail} onClose={() => setDetail(null)} onTicket={(id) => setTicket(id)} onLogTime={(id) => setLogTime({ taskID: id })}
+        onMeeting={(context) => { setDetail(null); setMeeting(context); }} />}
+      {meeting && <MeetingDialog state={state} context={meeting} onClose={() => setMeeting(null)} onOpenTask={(id) => setDetail(id)} />}
       {ticket && <TicketDialog state={state} taskID={ticket} onClose={() => setTicket(null)} />}
       {logTime && <LogTimeDialog state={state} taskID={logTime.taskID} initialStart={logTime.start} initialEnd={logTime.end} onClose={() => setLogTime(null)} />}
       {state.idlePrompt && (

@@ -8,6 +8,7 @@ import { format } from "../../core/timeMath";
 import type { AppState } from "../../shared/state";
 import { call } from "../api";
 import { Dialog, Icon } from "./common";
+import type { MeetingContext } from "../../core/meetings";
 
 const timeOf = (ms: number) => new Date(ms).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
 const toInputDate = (ms: number) => D.dayOf(ms);
@@ -17,7 +18,7 @@ function fromInputs(day: string, time: string): number {
   return D.at(day, (h || 0) * 60 + (m || 0));
 }
 
-export function TaskDetail({ state, id, onClose, onTicket, onLogTime }: { state: AppState; id: UUID; onClose: () => void; onTicket: (id: UUID) => void; onLogTime: (id: UUID) => void }) {
+export function TaskDetail({ state, id, onClose, onTicket, onLogTime, onMeeting }: { state: AppState; id: UUID; onClose: () => void; onTicket: (id: UUID) => void; onLogTime: (id: UUID) => void; onMeeting: (context: MeetingContext) => void }) {
   const task = state.data.tasks.find((t) => t.id === id);
   const [title, setTitle] = useState(task?.title ?? "");
   const [notes, setNotes] = useState(task?.notes ?? "");
@@ -36,6 +37,7 @@ export function TaskDetail({ state, id, onClose, onTicket, onLogTime }: { state:
   const entries = state.data.entries.filter((e) => e.taskID === task.id).sort((a, b) => b.start - a.start);
   const save = (patch: Record<string, unknown>) => call("updateTask", task.id, patch);
   const ticket = linkedTicketNumber(effective);
+  const meeting = task.meetingID ? state.data.meetings.find((m) => m.id === task.meetingID) : undefined;
 
   return (
     <Dialog title={parent ? `Unteraufgabe von „${parent.title}“` : "Aufgabe"} onClose={() => { void save({ title, notes, workDescription: work }); onClose(); }} width={720}>
@@ -89,6 +91,19 @@ export function TaskDetail({ state, id, onClose, onTicket, onLogTime }: { state:
             </select>
             <span className="lbl">Bearbeitung</span>
             <textarea className="field" value={work} placeholder="Was wurde gemacht? Geht als Text in den Worklog." onChange={(e) => setWork(e.target.value)} onBlur={() => save({ workDescription: work })} />
+          </>
+        )}
+        {(meeting || (task.source === "calendar" && task.externalID)) && (
+          <>
+            <span className="lbl">Meeting</span>
+            <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+              <span>{meeting ? `${meeting.title} · ${D.shortLabel(D.dayOf(meeting.start))}` : "Termin aus dem Kalender"}</span>
+              <button className="btn small" onClick={async () => {
+                void save({ title, notes, workDescription: work });
+                const context = await call("meetingContextForTask", task.id);
+                if (context) onMeeting(context);
+              }}><Icon name="people" size={14} /> {meeting?.transcriptPath ? "Meeting öffnen" : "Transkript ablegen"}</button>
+            </div>
           </>
         )}
         <span className="lbl" style={{ alignSelf: "start", paddingTop: 8 }}>Notizen</span>

@@ -1,4 +1,5 @@
 // Aufgabenzeilen mit Haken, Timer, Unteraufgaben, Ziehen zum Sortieren und Rechtsklick-Menü.
+import type { MeetingContext } from "../../core/meetings";
 import { useState, type DragEvent } from "react";
 import * as D from "../../core/localDate";
 import * as Plan from "../../core/dayPlan";
@@ -13,6 +14,7 @@ export interface TaskActions {
   open(id: UUID): void;
   assignTicket(id: UUID): void;
   logTime(id: UUID | null): void;
+  openMeeting(context: MeetingContext): void;
 }
 
 export function taskMenu(state: AppState, task: TaskItem, actions: TaskActions, goFocus?: () => void): MenuItem[] {

@@ -45,6 +45,8 @@ export interface Settings {
   lastPlannedDay: string | null;
   controlEnabled: boolean;
   controlPort: number;
+  customerFoldersBase: string;
+  meetingCustomers: Record<string, string | null>;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -90,6 +92,8 @@ export const DEFAULT_SETTINGS: Settings = {
   lastPlannedDay: null,
   controlEnabled: false,
   controlPort: 8766,
+  customerFoldersBase: "",
+  meetingCustomers: {},
 };
 
 export const CUSTOMER_COLORS = ["#7a95c8", "#c9a55a", "#7faf8a", "#9a8cc4", "#c58a9b", "#6aafb0", "#b9836b", "#9da66a"];

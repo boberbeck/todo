@@ -11,6 +11,7 @@ import { call } from "../api";
 import { Icon } from "../components/common";
 import { AbsenceDialog } from "../components/dialogs";
 import { visibleEvents } from "../components/events";
+import { contextFromEvent, type MeetingContext } from "../../core/meetings";
 import { AddTaskField, DayTaskList, TaskRow, type TaskActions } from "../components/tasks";
 
 export function Start({ state, now, actions, go }: { state: AppState; now: number; actions: TaskActions; go: (route: string) => void }) {
@@ -130,7 +131,7 @@ export function Start({ state, now, actions, go }: { state: AppState; now: numbe
           )}
         </div>
         <div className="calcol card" style={{ overflow: "auto" }}>
-          <DayCalendar state={state} day={today} now={now} onOpen={actions.open} />
+          <DayCalendar state={state} day={today} now={now} onOpen={actions.open} onMeeting={actions.openMeeting} />
         </div>
       </div>
     </div>
@@ -144,7 +145,7 @@ export function dayLabel(day: string, today: string): string {
 }
 
 /** Tageskalender: erfasste Zeit in Kundenfarben, Zeitblöcke, Mittagspause, Jetzt-Linie. */
-export function DayCalendar({ state, day, now, onOpen }: { state: AppState; day: string; now: number; onOpen: (id: UUID) => void }) {
+export function DayCalendar({ state, day, now, onOpen, onMeeting }: { state: AppState; day: string; now: number; onOpen: (id: UUID) => void; onMeeting: (c: MeetingContext) => void }) {
   const { data, settings } = state;
   const first = Math.max(0, Math.floor(settings.workdayStart / 60) - 1);
   const last = Math.min(24, Math.ceil(settings.workdayEnd / 60) + 1);
@@ -172,9 +173,9 @@ export function DayCalendar({ state, day, now, onOpen }: { state: AppState; day:
         <div key={b.id} className="block break" style={{ top: y(b.start), height: Math.max(14, y(b.end ?? now) - y(b.start)), left: 46, right: 6 }}>Mittagspause</div>
       ))}
       {events.map((e) => (
-        <div key={e.id} className="block event" title={`${e.showsTitle ? e.title : "belegt"} · Doppelklick: als Zeit übernehmen`}
+        <div key={e.id} className="block event" title={`${e.showsTitle ? e.title : "belegt"} · Klick: Meeting mit Transkript, als Zeit erfassen`}
           style={{ top: y(Math.max(e.start, span.start)), height: Math.max(16, y(Math.min(e.end, span.end)) - y(Math.max(e.start, span.start))), left: 46, right: 6 }}
-          onDoubleClick={() => { if (e.end <= now && confirm(`„${e.showsTitle ? e.title : "Termin"}“ als erfasste Zeit übernehmen?`)) void call("logEvent", e.id); }}>
+          onClick={() => onMeeting(contextFromEvent(e))}>
           {e.showsTitle ? e.title || "Termin" : "belegt"}
           <div className="faint" style={{ fontSize: 11 }}>{new Date(e.start).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}–{new Date(e.end).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}</div>
         </div>

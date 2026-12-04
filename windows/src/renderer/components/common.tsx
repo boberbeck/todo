@@ -92,6 +92,9 @@ export function Icon({ name, size = 16 }: { name: string; size?: number }) {
     case "chevL": return <svg {...p}><path d="M15 5l-7 7 7 7" /></svg>;
     case "chevR": return <svg {...p}><path d="M9 5l7 7-7 7" /></svg>;
     case "x": return <svg {...p}><path d="M6 6l12 12M18 6L6 18" /></svg>;
+    case "doc": return <svg {...p}><path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8z" /><path d="M14 3v5h5M9 13h6M9 17h6" /></svg>;
+    case "circle": return <svg {...p}><circle cx="12" cy="12" r="8" /></svg>;
+    case "people": return <svg {...p}><circle cx="9" cy="8" r="3.5" /><path d="M3 20a6 6 0 0112 0" /><circle cx="17" cy="9" r="2.5" /><path d="M16 14.5a5 5 0 015 5.5" /></svg>;
     case "sun": return <svg {...p}><path d="M5 16a7 7 0 0114 0z" fill="currentColor" stroke="none" /><path d="M3 18h18M12 4v2M5.6 7.6l1.4 1.4M18.4 7.6L17 9" /></svg>;
     default: return <svg {...p}><circle cx="12" cy="12" r="3" /></svg>;
   }
