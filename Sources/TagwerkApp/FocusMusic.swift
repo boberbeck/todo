@@ -24,6 +24,7 @@ final class FocusMusic {
     static let youtubeLinkKey = "focusMusicYouTubeLink"
     static let youtubeHistoryKey = "focusMusicYouTubeHistory"
     static let soundscapeKey = "focusSoundscapeSettings"
+    static let spotifyLinkKey = "focusMusicSpotifyLink"
 
     /// Auswahlfenster der Musik offen, und welcher Reiter
     var showsPicker = false
@@ -133,6 +134,16 @@ final class FocusMusic {
 
     var youtubeLink: YouTubeLink? { YouTubeLink.parse(youtubeLinkText) }
 
+    /// Spotify: eingefügter Link (Playlist, Album, Podcast …), gespielt in der Spotify-App
+    var spotifyLinkText: String = UserDefaults.standard.string(forKey: FocusMusic.spotifyLinkKey) ?? "" {
+        didSet { UserDefaults.standard.set(spotifyLinkText, forKey: Self.spotifyLinkKey) }
+    }
+
+    var spotifyURI: String? { SpotifyLink.uri(from: spotifyLinkText) }
+
+    /// Quellen, die Tagwerk per AppleScript in einer anderen App steuert
+    private var isScripted: Bool { source == .appleMusic || source == .spotify }
+
     /// Zuletzt gespielte YouTube-Links, neueste zuerst.
     var youtubeHistory: [YouTubeHistoryEntry] = FocusMusic.storedHistory() {
         didSet {
@@ -171,6 +182,7 @@ final class FocusMusic {
         case .radio: return radioStation != nil
         case .youtube: return youtubeLink != nil
         case .soundscape: return true
+        case .spotify: return spotifyURI != nil
         }
     }
 
@@ -181,6 +193,7 @@ final class FocusMusic {
         case .radio: return radioStation?.name
         case .youtube: return youtubeLink == nil ? nil : "YouTube"
         case .soundscape: return "Klangwelt · \(soundscapeSettings.mode.label)"
+        case .spotify: return spotifyURI.map { "Spotify · \(SpotifyLink.kindLabel(of: $0))" }
         }
     }
 
@@ -239,7 +252,7 @@ final class FocusMusic {
     /// Apple Music bleibt außen vor: Dort ist die Musik-App selbst angemeldet.
     private func publishNowPlaying() {
         let center = MPNowPlayingInfoCenter.default()
-        guard source != .appleMusic, state != .stopped, !isDemo else {
+        guard !isScripted, state != .stopped, !isDemo else {
             center.nowPlayingInfo = nil
             center.playbackState = .stopped
             return
@@ -287,6 +300,11 @@ final class FocusMusic {
         source = .youtube
     }
 
+    func chooseSpotify(_ text: String) {
+        spotifyLinkText = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        source = .spotify
+    }
+
     /// „Keine Musik“: die Auswahl der aktuellen Quelle löschen.
     func clearSelection() {
         silence(source)
@@ -295,6 +313,7 @@ final class FocusMusic {
         case .radio: radioStation = nil
         case .youtube: youtubeLinkText = ""
         case .soundscape: source = .appleMusic
+        case .spotify: spotifyLinkText = ""
         }
         state = .stopped
         trackTitle = nil
@@ -314,6 +333,10 @@ final class FocusMusic {
             youtube.pause()
         case .soundscape:
             soundscape.pause()
+        case .spotify:
+            if state == .playing, startedByTagwerk {
+                Task { _ = try? await SpotifyScript.run(SpotifyScript.pause) }
+            }
         }
     }
 
@@ -363,6 +386,23 @@ final class FocusMusic {
             startedByTagwerk = true
             soundscape.start()
             update(playing: soundscape.isPlaying, title: selectionName, subtitle: currentMood().description, problem: soundscape.isPlaying ? nil : "Die Klangwelt konnte nicht starten.")
+        case .spotify:
+            playSpotify()
+        }
+    }
+
+    /// Startet den gewählten Spotify-Link in der Spotify-App.
+    private func playSpotify() {
+        guard let uri = spotifyURI else { return }
+        startedByTagwerk = true
+        Task {
+            do {
+                _ = try await SpotifyScript.run(SpotifyScript.play(uri: uri, shuffle: shuffle))
+                problem = nil
+            } catch {
+                problem = String(describing: error)
+            }
+            await refresh()
         }
     }
 
@@ -386,7 +426,7 @@ final class FocusMusic {
             state = state == .playing ? .paused : .playing
             return
         }
-        guard source == .appleMusic, hasSelection else {
+        guard isScripted, hasSelection else {
             if state == .playing {
                 pause()
             } else {
@@ -400,14 +440,18 @@ final class FocusMusic {
         case .playing, .paused:
             startedByTagwerk = true
             Task {
-                _ = try? await AppleMusicScript.run(AppleMusicScript.playPause)
+                if source == .spotify {
+                    _ = try? await SpotifyScript.run(SpotifyScript.playPause)
+                } else {
+                    _ = try? await AppleMusicScript.run(AppleMusicScript.playPause)
+                }
                 await refresh()
             }
         }
     }
 
     /// Nächster Titel; beim Radio nicht möglich, bei YouTube das nächste Video der Playlist.
-    var canSkip: Bool { source == .appleMusic || source == .youtube }
+    var canSkip: Bool { source == .appleMusic || source == .youtube || source == .spotify }
 
     func nextTrack() {
         guard !isDemo else { return }
@@ -415,9 +459,13 @@ final class FocusMusic {
             youtube.next()
             return
         }
-        guard source == .appleMusic else { return }
+        guard isScripted else { return }
         Task {
-            _ = try? await AppleMusicScript.run(AppleMusicScript.next)
+            if source == .spotify {
+                _ = try? await SpotifyScript.run(SpotifyScript.next)
+            } else {
+                _ = try? await AppleMusicScript.run(AppleMusicScript.next)
+            }
             await refresh()
         }
     }
@@ -441,6 +489,13 @@ final class FocusMusic {
         case .appleMusic:
             // Ohne gewählte Playlist nicht in fremde Musik eingreifen
             guard selectedPlaylist != nil else { return }
+        case .spotify:
+            guard spotifyURI != nil else { return }
+            Task {
+                _ = try? await SpotifyScript.run(SpotifyScript.pause)
+                await refresh()
+            }
+            return
         }
         Task {
             _ = try? await AppleMusicScript.run(AppleMusicScript.pause)
@@ -485,8 +540,8 @@ final class FocusMusic {
         // Nur wer eine Playlist gewählt hat, nutzt die Musik; sonst fragt Tagwerk die Musik-App gar nicht erst.
         statusTask = Task { [weak self] in
             while !Task.isCancelled {
-                if self?.source == .appleMusic, self?.selectedPlaylist != nil {
-                    await self?.refresh()
+                if let self, (self.source == .appleMusic && self.selectedPlaylist != nil) || (self.source == .spotify && self.spotifyURI != nil) {
+                    await self.refresh()
                 }
                 try? await Task.sleep(for: .seconds(5))
             }
@@ -503,7 +558,9 @@ final class FocusMusic {
     }
 
     private func refresh() async {
-        guard let output = try? await AppleMusicScript.run(AppleMusicScript.status) else { return }
+        let script = source == .spotify ? SpotifyScript.status : AppleMusicScript.status
+        let run = source == .spotify ? SpotifyScript.run : AppleMusicScript.run
+        guard let output = try? await run(script) else { return }
         let lines = output.components(separatedBy: "\n")
         switch lines.first {
         case "playing": state = .playing
@@ -602,6 +659,69 @@ enum AppleMusicScript {
                     continuation.resume(throwing: ScriptError(message: String(decoding: errorData, as: UTF8.self)))
                 }
             }
+        }
+    }
+}
+
+/// AppleScript für die Spotify-App (wie bei der Musik-App über osascript). macOS fragt beim ersten Mal,
+/// ob Tagwerk Spotify steuern darf.
+enum SpotifyScript {
+    static let playPause = #"tell application "Spotify" to playpause"#
+    static let next = #"if application "Spotify" is running then tell application "Spotify" to next track"#
+    static let pause = #"if application "Spotify" is running then tell application "Spotify" to pause"#
+
+    static let status = """
+    if application "Spotify" is not running then return "stopped"
+    tell application "Spotify"
+        set playerState to player state
+        if playerState is playing then
+            set stateText to "playing"
+        else if playerState is paused then
+            set stateText to "paused"
+        else
+            return "stopped"
+        end if
+        try
+            return stateText & linefeed & (name of current track) & linefeed & (artist of current track)
+        on error
+            return stateText
+        end try
+    end tell
+    """
+
+    /// Spielt Playlist, Album, Podcast oder Titel (Spotify-URI) ab; startet Spotify bei Bedarf.
+    static func play(uri: String, shuffle: Bool) -> String {
+        """
+        tell application "Spotify"
+            if not running then
+                launch
+                delay 2
+            end if
+            set shuffling to \(shuffle ? "true" : "false")
+            play track "\(AppleMusicScript.escape(uri))"
+        end tell
+        """
+    }
+
+    static func run(_ script: String) async throws -> String {
+        do {
+            return try await AppleMusicScript.run(script)
+        } catch let error as AppleMusicScript.ScriptError {
+            throw ScriptError(message: error.message)
+        }
+    }
+
+    struct ScriptError: Error, CustomStringConvertible {
+        let message: String
+
+        var description: String {
+            if message.contains("-1743") || message.lowercased().contains("not authorized") {
+                return "Tagwerk darf Spotify noch nicht steuern. Erlaube es unter Systemeinstellungen › Datenschutz & Sicherheit › Automation › Tagwerk › Spotify."
+            }
+            if message.contains("-1728") || message.contains("-600") || message.contains("-10814") {
+                return "Spotify ist nicht installiert oder startet nicht. Lade die Spotify-App von spotify.com."
+            }
+            return "Spotify meldet: \(message.trimmingCharacters(in: .whitespacesAndNewlines))"
         }
     }
 }

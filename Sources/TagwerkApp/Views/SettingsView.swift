@@ -322,7 +322,7 @@ struct FocusSettings: View {
                     get: { music.source },
                     set: { music.source = $0 }
                 )) {
-                    ForEach([MusicSource.soundscape, .radio, .appleMusic, .youtube]) { source in
+                    ForEach([MusicSource.soundscape, .radio, .appleMusic, .spotify, .youtube]) { source in
                         Text(source.label).tag(source)
                     }
                 }
@@ -405,6 +405,21 @@ struct FocusSettings: View {
                         Text(music.currentMood().description)
                             .foregroundStyle(Theme.secondary)
                     }
+                case .spotify:
+                    LabeledContent("Link") {
+                        TextField("https://open.spotify.com/playlist/…", text: Binding(
+                            get: { music.spotifyLinkText },
+                            set: { music.spotifyLinkText = $0 }
+                        ))
+                        .textFieldStyle(TagwerkFieldStyle())
+                        .frame(maxWidth: 320)
+                    }
+                    if !music.spotifyLinkText.isEmpty {
+                        Text(music.spotifyURI.map { "Erkannt: \(SpotifyLink.kindLabel(of: $0)) (\($0))" } ?? "Das ist kein Spotify-Link für eine Playlist, ein Album, einen Podcast oder Titel")
+                            .font(.caption)
+                            .foregroundStyle(music.spotifyURI == nil ? Theme.warning : Theme.secondary)
+                    }
+                    Toggle("Zufällige Reihenfolge", isOn: $shuffle)
                 case .youtube:
                     LabeledContent("Link") {
                         TextField("https://www.youtube.com/watch?v=…", text: Binding(
@@ -463,6 +478,8 @@ struct FocusSettings: View {
                     SettingsFootnote("Die Sender kommen von SomaFM, hörerfinanziert, werbefrei und überwiegend ohne Gesang. Eigene Adressen: direkte MP3- oder AAC-Streams. Die Pomodoro-Pause hält das Radio an, danach geht es live weiter.")
                 case .soundscape:
                     SettingsFootnote("Tagwerk erzeugt die Klangwelt selbst, endlos und offline: ein warmer Klangteppich, vereinzelte Glockentöne aus derselben Tonleiter und leises Rauschen wie fernes Wasser, ohne Gesang. Morgens heller und lebendiger, abends tiefer, langsamer und in Moll. Tippst du, bleibt sie lebendig; liest oder denkst du länger, wird sie ruhiger.")
+                case .spotify:
+                    SettingsFootnote("Tagwerk steuert die Spotify-App: abspielen, Pause, nächster Titel, und zeigt im Fokus, was läuft. Den Link bekommst du in Spotify über „Teilen › Link kopieren“ bei einer Playlist, einem Album oder Podcast. Beim ersten Mal fragt macOS, ob Tagwerk Spotify steuern darf. Ohne Premium spielt Spotify mit Werbung und erlaubt bei Playlists nur zufällige Reihenfolge.")
                 case .youtube:
                     SettingsFootnote("YouTube spielt mit dem offiziellen Player im Fokus. Das Bild bleibt klein sichtbar, ohne YouTube-Bedienleiste; nur Ton erlaubt YouTube bei eingebetteten Videos nicht. Verlässt du den Fokus, hält das Video an. Werbung ist möglich, und manche Kanäle erlauben kein Abspielen außerhalb von YouTube. Nur Ton: Internetradio oder Apple Music.")
                 }

@@ -406,9 +406,10 @@ struct MusicPicker: View {
     let close: () -> Void
 
     @State private var youtubeDraft = ""
+    @State private var spotifyDraft = ""
 
     /// Reihenfolge der Reiter: was ohne Einrichtung geht, zuerst
-    private let tabs: [MusicSource] = [.soundscape, .radio, .appleMusic, .youtube]
+    private let tabs: [MusicSource] = [.soundscape, .radio, .appleMusic, .spotify, .youtube]
 
     var body: some View {
         let music = model.music
@@ -432,6 +433,7 @@ struct MusicPicker: View {
                     case .radio: radioList(music)
                     case .appleMusic: appleMusicList(music)
                     case .youtube: youtubeList(music)
+                    case .spotify: spotifyList(music)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -570,6 +572,48 @@ struct MusicPicker: View {
         }
     }
 
+    @ViewBuilder
+    private func spotifyList(_ music: FocusMusic) -> some View {
+        HStack(spacing: 8) {
+            TextField("Spotify-Link einfügen", text: $spotifyDraft)
+                .textFieldStyle(TagwerkFieldStyle())
+                .onSubmit { playSpotifyDraft(music) }
+            Button("Abspielen") { playSpotifyDraft(music) }
+                .buttonStyle(GhostButtonStyle(small: true))
+                .disabled(SpotifyLink.uri(from: spotifyDraft) == nil)
+        }
+        .padding(.horizontal, 12)
+        .padding(.bottom, 4)
+        .onAppear {
+            if spotifyDraft.isEmpty {
+                let clip = NSPasteboard.general.string(forType: .string) ?? ""
+                spotifyDraft = SpotifyLink.uri(from: clip) != nil ? clip : music.spotifyLinkText
+            }
+        }
+        if let uri = music.spotifyURI {
+            GroupHeader(title: "Gewählt")
+            MusicRow(title: music.source == .spotify ? (music.trackTitle ?? SpotifyLink.kindLabel(of: uri)) : SpotifyLink.kindLabel(of: uri),
+                     subtitle: uri, selected: music.source == .spotify) {
+                music.chooseSpotify(music.spotifyLinkText)
+                music.startMusic()
+                close()
+            }
+        }
+        Text("In Spotify bei einer Playlist, einem Album oder Podcast „Teilen › Link kopieren“, dann hier einfügen. Gespielt wird in der Spotify-App.")
+            .font(.caption)
+            .foregroundStyle(Theme.tertiary)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 12)
+            .padding(.top, 8)
+    }
+
+    private func playSpotifyDraft(_ music: FocusMusic) {
+        guard SpotifyLink.uri(from: spotifyDraft) != nil else { return }
+        music.chooseSpotify(spotifyDraft)
+        music.startMusic()
+        close()
+    }
+
     private func playDraft(_ music: FocusMusic) {
         guard YouTubeLink.parse(youtubeDraft) != nil else { return }
         music.chooseYouTube(youtubeDraft)
@@ -583,6 +627,7 @@ struct MusicPicker: View {
         case .radio: return "Werbefrei, überwiegend ohne Gesang"
         case .appleMusic: return "Über die Musik-App"
         case .youtube: return "Player bleibt im Fokus sichtbar"
+        case .spotify: return "Über die Spotify-App"
         }
     }
 
@@ -592,6 +637,7 @@ struct MusicPicker: View {
         case .radio: return "antenna.radiowaves.left.and.right"
         case .youtube: return "play.rectangle"
         case .soundscape: return "waveform"
+        case .spotify: return "music.note.list"
         }
     }
 }

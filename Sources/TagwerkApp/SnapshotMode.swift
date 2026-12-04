@@ -102,7 +102,7 @@ enum SnapshotMode {
             YouTubeHistoryEntry(link: "https://youtu.be/ccccccccccc", title: "Ambient für tiefe Konzentration", lastPlayed: Date().addingTimeInterval(-4 * 86400)),
         ]
         model.music.showsPicker = true
-        for (tab, name) in [(MusicSource.soundscape, "musik-klangwelt"), (.radio, "musik-radio"), (.appleMusic, "musik-applemusic"), (.youtube, "musik-youtube")] {
+        for (tab, name) in [(MusicSource.soundscape, "musik-klangwelt"), (.radio, "musik-radio"), (.appleMusic, "musik-applemusic"), (.spotify, "musik-spotify"), (.youtube, "musik-youtube")] {
             model.music.pickerTab = tab
             try? await Task.sleep(for: .seconds(1.2))
             let popover = NSApp.windows.first { $0.isVisible && String(describing: type(of: $0)).contains("Popover") }

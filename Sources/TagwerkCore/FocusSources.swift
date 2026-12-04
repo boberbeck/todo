@@ -10,6 +10,8 @@ public enum MusicSource: String, Codable, CaseIterable, Sendable, Identifiable {
     case youtube
     /// Klangwelt, die Tagwerk selbst erzeugt und an Tageszeit und Tippen anpasst
     case soundscape
+    /// Playlist, Album oder Podcast aus der Spotify-App (Link einfügen)
+    case spotify
 
     public var id: String { rawValue }
 
@@ -19,6 +21,7 @@ public enum MusicSource: String, Codable, CaseIterable, Sendable, Identifiable {
         case .radio: return "Internetradio"
         case .youtube: return "YouTube"
         case .soundscape: return "Klangwelt"
+        case .spotify: return "Spotify"
         }
     }
 }
@@ -141,5 +144,49 @@ public struct YouTubeLink: Codable, Hashable, Sendable {
         case (.none, .some): return "Playlist"
         case (.none, .none): return ""
         }
+    }
+}
+
+/// Spotify-Link (aus „Teilen › Link kopieren“) als URI für die Spotify-App, z. B. „spotify:playlist:37i9dQ…“.
+public enum SpotifyLink {
+    public static let kinds = ["playlist", "album", "track", "artist", "show", "episode"]
+
+    /// Nimmt https://open.spotify.com/playlist/ID?si=…, open.spotify.com/intl-de/album/ID oder spotify:playlist:ID.
+    public static func uri(from text: String) -> String? {
+        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return nil }
+        if clean.lowercased().hasPrefix("spotify:") {
+            let parts = clean.split(separator: ":").map(String.init)
+            guard parts.count >= 3 else { return nil }
+            // spotify:user:name:playlist:ID (alte Form) oder spotify:playlist:ID
+            if let index = parts.firstIndex(where: { kinds.contains($0.lowercased()) }), index + 1 < parts.count,
+               isID(parts[index + 1]) {
+                return "spotify:\(parts[index].lowercased()):\(parts[index + 1])"
+            }
+            return nil
+        }
+        guard let url = URL(string: clean.hasPrefix("http") ? clean : "https://\(clean)"),
+              let host = url.host?.lowercased(), host.hasSuffix("spotify.com") else { return nil }
+        let parts = url.path.split(separator: "/").map(String.init)
+        guard let index = parts.firstIndex(where: { kinds.contains($0.lowercased()) }), index + 1 < parts.count,
+              isID(parts[index + 1]) else { return nil }
+        return "spotify:\(parts[index].lowercased()):\(parts[index + 1])"
+    }
+
+    /// Kurz für die Anzeige: „Playlist“, „Album“ …
+    public static func kindLabel(of uri: String) -> String {
+        switch uri.split(separator: ":").dropFirst().first.map(String.init) ?? "" {
+        case "playlist": return "Playlist"
+        case "album": return "Album"
+        case "track": return "Titel"
+        case "artist": return "Künstler"
+        case "show": return "Podcast"
+        case "episode": return "Folge"
+        default: return "Spotify"
+        }
+    }
+
+    private static func isID(_ text: String) -> Bool {
+        text.count >= 10 && text.allSatisfy { $0.isLetter || $0.isNumber }
     }
 }
