@@ -189,3 +189,32 @@ describe("Datenbank", () => {
     expect(decodeEntities("Kunde &amp; Partner &#228;")).toBe("Kunde & Partner ä");
   });
 });
+
+import { handle } from "../src/mcp/protocol";
+import { TagwerkTools } from "../src/mcp/tools";
+
+describe("Claude (MCP)", () => {
+  it("antwortet auf initialize, listet Werkzeuge und legt Aufgaben an", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tagwerk-mcp-"));
+    const store = new Store(path.join(dir, "tagwerk.sqlite"));
+    const tools = new TagwerkTools(store, () => at(10));
+    const init = JSON.parse(handle(tools, JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } }), "test")!);
+    expect(init.result.protocolVersion).toBe("2025-06-18");
+    expect(handle(tools, JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }), "test")).toBeNull();
+    const list = JSON.parse(handle(tools, JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }), "test")!);
+    expect(list.result.tools.map((t: { name: string }) => t.name)).toContain("aufgabe_anlegen");
+    const created = JSON.parse(handle(tools, JSON.stringify({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "aufgabe_anlegen", arguments: { titel: "Firewall prüfen 45m", datum: "heute", kunde: "ceSA" } } }), "test")!);
+    expect(created.result.content[0].text).toContain("Firewall prüfen");
+    const loaded = store.load();
+    expect(loaded.tasks[0].estimateMinutes).toBe(45);
+    expect(loaded.tasks[0].plannedDate).toBe(day);
+    expect(loaded.customers[0].name).toBe("ceSA");
+    const id = loaded.tasks[0].id.slice(0, 8);
+    tools.call("timer_starten", { id });
+    expect(store.load().entries[0].end).toBeNull();
+    expect(tools.call("tagesuebersicht", {})).toContain("Timer läuft");
+    const bad = JSON.parse(handle(tools, JSON.stringify({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "timer_starten", arguments: { id: "XXXX" } } }), "test")!);
+    expect(bad.result.isError).toBe(true);
+    store.close();
+  });
+});
