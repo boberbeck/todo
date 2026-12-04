@@ -1,0 +1,66 @@
+// Einstellungen (wie UserDefaults auf dem Mac), als JSON im Datenordner. Geheimnisse liegen getrennt (secrets).
+import type { AuthKind, WorklogVariant } from "../core/manageEngine";
+import type { RoundingMode } from "../core/timeMath";
+
+export interface Settings {
+  workdayStart: number; // Minuten nach Mitternacht
+  workdayEnd: number;
+  focusGoalMinutes: number;
+  roundingStep: number;
+  roundingMode: RoundingMode;
+  pomodoroEnabled: boolean;
+  pomodoroWork: number;
+  pomodoroShortBreak: number;
+  pomodoroLongBreak: number;
+  pomodoroRounds: number;
+  pomodoroAutoContinue: boolean;
+  pomodoroVolume: number;
+  meBaseURL: string;
+  meAuthKind: AuthKind;
+  meTechnicianID: string;
+  meAutoFetch: boolean;
+  meWorklogVariant: WorklogVariant | null;
+  defaultWorklogType: string;
+  remindOpenWorklogs: boolean;
+  ignoredOpenDays: string[];
+  standingCreated: boolean;
+  quickCaptureShortcut: string;
+  idleMinutes: number;
+  calendarWidth: number;
+  closeToTray: boolean;
+  lastBackupDay: string | null;
+  reflections: Record<string, string>;
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  workdayStart: 8 * 60,
+  workdayEnd: 17 * 60,
+  focusGoalMinutes: 6 * 60,
+  roundingStep: 15,
+  roundingMode: "nearest",
+  pomodoroEnabled: false,
+  pomodoroWork: 25,
+  pomodoroShortBreak: 5,
+  pomodoroLongBreak: 15,
+  pomodoroRounds: 4,
+  pomodoroAutoContinue: false,
+  pomodoroVolume: 0.8,
+  meBaseURL: "",
+  meAuthKind: "authtoken",
+  meTechnicianID: "",
+  meAutoFetch: true,
+  meWorklogVariant: null,
+  defaultWorklogType: "Ticketbearbeitung",
+  remindOpenWorklogs: true,
+  ignoredOpenDays: [],
+  standingCreated: false,
+  quickCaptureShortcut: "Control+Alt+Space",
+  idleMinutes: 10,
+  calendarWidth: 340,
+  closeToTray: true,
+  lastBackupDay: null,
+  reflections: {},
+};
+
+export const CUSTOMER_COLORS = ["#7a95c8", "#c9a55a", "#7faf8a", "#9a8cc4", "#c58a9b", "#6aafb0", "#b9836b", "#9da66a"];
+export const customerColor = (index: number) => CUSTOMER_COLORS[((index % CUSTOMER_COLORS.length) + CUSTOMER_COLORS.length) % CUSTOMER_COLORS.length];

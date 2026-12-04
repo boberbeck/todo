@@ -73,8 +73,9 @@ export function listDescription(line: BookingLine): string {
 
 /** HTML für den Worklog: ManageEngine zeigt die Beschreibung als HTML, Zeilenumbrüche werden zu <br>. */
 export function worklogHTML(text: string): string {
-  const escaped = text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  return escaped.split(/\r?\n/).join("<br>");
+  const lines = text.replace(/\r\n?/g, "\n").split("\n").map((l) => l.trim());
+  if (lines.length < 2) return text;
+  return lines.map((l) => l.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")).join("<br>");
 }
 
 export function lines(
