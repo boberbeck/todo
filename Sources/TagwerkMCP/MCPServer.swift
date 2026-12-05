@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(Glibc)
+import Glibc
+#endif
 
 /// Minimaler MCP-Server (Model Context Protocol) über stdio: JSON-RPC 2.0, eine Nachricht pro Zeile.
 /// Unterstützt `initialize`, `ping`, `tools/list` und `tools/call`.
@@ -15,13 +18,45 @@ public final class MCPServer {
     }
 
     /// Liest Zeilen von stdin und antwortet auf stdout, bis die Eingabe endet.
-    public func run() {
-        while let line = readLine(strippingNewline: true) {
-            guard !line.trimmingCharacters(in: .whitespaces).isEmpty else { continue }
-            if let response = handle(line: line) {
-                FileHandle.standardOutput.write(Data((response + "\n").utf8))
+    ///
+    /// - `pending`: schon gelesene, noch nicht verarbeitete Eingabe (von der Fassung vor einem Wechsel).
+    /// - `announceToolsChanged`: Claude bitten, die Werkzeuge neu zu holen (nach einem Wechsel auf eine neue Fassung).
+    /// - `switchVersion`: wird vor jeder Nachricht gefragt; gibt es eine neue Fassung, übernimmt sie mit der ungelesenen
+    ///   Eingabe und kehrt nicht zurück (exec). Gibt sie `false` zurück, geht es mit dieser Fassung weiter.
+    public func run(pending: Data = Data(), announceToolsChanged: Bool = false, switchVersion: ((Data) -> Bool)? = nil) {
+        var buffer = LineBuffer(pending)
+        if announceToolsChanged {
+            write(#"{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}"#)
+        }
+        var chunk = [UInt8](repeating: 0, count: 65_536)
+        while true {
+            while buffer.hasLine {
+                if let switchVersion, switchVersion(buffer.data) {
+                    return
+                }
+                guard let line = buffer.nextLine() else { break }
+                guard !line.trimmingCharacters(in: .whitespaces).isEmpty else { continue }
+                if let response = handle(line: line) {
+                    write(response)
+                }
+            }
+            let count = read(0, &chunk, chunk.count)
+            if count > 0 {
+                buffer.append(Data(chunk[0..<count]))
+            } else if count < 0, errno == EINTR {
+                continue
+            } else {
+                break
             }
         }
+        // Letzte Zeile ohne Zeilenende
+        if let line = buffer.rest(), !line.trimmingCharacters(in: .whitespaces).isEmpty, let response = handle(line: line) {
+            write(response)
+        }
+    }
+
+    private func write(_ line: String) {
+        FileHandle.standardOutput.write(Data((line + "\n").utf8))
     }
 
     /// Verarbeitet eine eingehende Nachricht. Gibt die Antwortzeile zurück, bei Benachrichtigungen `nil`.
@@ -49,7 +84,7 @@ public final class MCPServer {
             let version = Self.supportedVersions.contains(requested) ? requested : Self.defaultVersion
             return encode(result: [
                 "protocolVersion": version,
-                "capabilities": ["tools": ["listChanged": false]],
+                "capabilities": ["tools": ["listChanged": true]],
                 "serverInfo": ["name": "tagwerk", "title": "Tagwerk", "version": serverVersion],
                 "instructions": TagwerkTools.instructions,
             ], id: id)
@@ -89,5 +124,38 @@ public final class MCPServer {
             return #"{"jsonrpc":"2.0","id":null,"error":{"code":-32603,"message":"Internal error"}}"#
         }
         return String(decoding: data, as: UTF8.self)
+    }
+}
+
+/// Eingabepuffer: zerlegt gelesene Bytes in Zeilen (eine MCP-Nachricht pro Zeile) und behält den Rest.
+public struct LineBuffer {
+    public private(set) var data: Data
+
+    public init(_ data: Data = Data()) {
+        self.data = data
+    }
+
+    public mutating func append(_ more: Data) {
+        data.append(more)
+    }
+
+    public var hasLine: Bool { data.contains(0x0A) }
+
+    /// Nächste vollständige Zeile ohne Zeilenende (auch ohne „\r“), sonst `nil`.
+    public mutating func nextLine() -> String? {
+        guard let newline = data.firstIndex(of: 0x0A) else { return nil }
+        var line = data[data.startIndex..<newline]
+        if line.last == 0x0D { line = line.dropLast() }
+        let text = String(decoding: line, as: UTF8.self)
+        data = data.subdata(in: data.index(after: newline)..<data.endIndex)
+        return text
+    }
+
+    /// Was übrig ist (am Ende der Eingabe), danach leer.
+    public mutating func rest() -> String? {
+        guard !data.isEmpty else { return nil }
+        let text = String(decoding: data, as: UTF8.self).trimmingCharacters(in: CharacterSet(charactersIn: "\r"))
+        data = Data()
+        return text
     }
 }

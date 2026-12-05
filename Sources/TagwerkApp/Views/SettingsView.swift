@@ -928,6 +928,7 @@ struct ClaudeSettings: View {
     @State private var copied: String?
     @State private var testResult: (ok: Bool, message: String)?
     @State private var isTesting = false
+    @State private var restarting = false
 
     var body: some View {
         Form {
@@ -958,6 +959,17 @@ struct ClaudeSettings: View {
                             }
                         }
                         .disabled(isTesting || ClaudeIntegration.serverURL == nil)
+                        Button(restarting ? "Startet neu …" : "Claude Desktop neu starten") {
+                            restarting = true
+                            Task {
+                                let ok = await ClaudeIntegration.restartClaude()
+                                restarting = false
+                                testResult = ok
+                                    ? (ok: true, message: "Claude Desktop startet neu und verbindet sich frisch mit Tagwerk.")
+                                    : (ok: false, message: "Claude Desktop ließ sich nicht neu starten. Bitte mit ⌘Q beenden und neu öffnen.")
+                            }
+                        }
+                        .disabled(restarting || !ClaudeIntegration.isClaudeRunning)
                     }
                 } label: {
                     VStack(alignment: .leading, spacing: 2) {
@@ -972,7 +984,7 @@ struct ClaudeSettings: View {
             } header: {
                 Text("Prüfen")
             } footer: {
-                SettingsFootnote("Claude liest die Werkzeuge nur beim Start: Nach einem Update von Tagwerk Claude Desktop mit ⌘Q beenden und neu öffnen. Klappt der Test, Claude aber nicht: In Claude Desktop unter Einstellungen › Entwickler steht der Status von „tagwerk“; das Protokoll liegt in ~/Library/Logs/Claude/mcp-server-tagwerk.log. Lokale MCP-Server gehen nur in Claude Desktop und Claude Code, nicht im Browser oder auf dem iPhone.")
+                SettingsFootnote("Nach einem Update von Tagwerk wechselt der Server von selbst auf die neue Fassung, ohne dass Claude Desktop neu starten muss. Beim Start prüft Tagwerk den Eintrag in Claude Desktop und repariert ihn, wenn er fehlt oder ins Leere zeigt. Klappt der Test, Claude aber nicht: In Claude Desktop unter Einstellungen › Entwickler steht der Status von „tagwerk“; das Protokoll liegt in ~/Library/Logs/Claude/mcp-server-tagwerk.log. Lokale MCP-Server gehen nur in Claude Desktop und Claude Code, nicht im Browser oder auf dem iPhone.")
             }
             Section {
                 Text("Claude kann über MCP direkt mit Tagwerk arbeiten: den Tag zusammenfassen, Aufgaben anlegen und ändern, Timer starten und stoppen, Zeiten auswerten und sagen, was beim Tagesabschluss noch fehlt.")
@@ -1103,6 +1115,87 @@ enum ClaudeIntegration {
     }
 
     static let serverName = "tagwerk"
+    /// Tagwerk hat sich einmal in Claude Desktop eingetragen (dann darf es einen verschwundenen Eintrag wieder anlegen).
+    static let installedKey = "claudeDesktopInstalled"
+    /// Zuletzt gemeldetes Problem (dieselbe Meldung nicht bei jedem Start wieder zeigen).
+    static let lastProblemKey = "claudeLastProblem"
+    /// Einmaliger Hinweis zum Wechsel ohne Neustart ist erledigt.
+    static let switchKnownKey = "claudeServerSwitchesItself"
+    static let claudeBundleID = "com.anthropic.claudefordesktop"
+
+    /// Laufende Claude-Desktop-App (meist eine).
+    static var runningClaude: [NSRunningApplication] {
+        NSWorkspace.shared.runningApplications.filter {
+            $0.bundleIdentifier == claudeBundleID || $0.bundleURL?.lastPathComponent == "Claude.app"
+        }
+    }
+
+    static var isClaudeRunning: Bool { !runningClaude.isEmpty }
+
+    /// Claude Desktop beenden und wieder öffnen: Es startet tagwerk-mcp dann frisch.
+    @MainActor
+    static func restartClaude() async -> Bool {
+        let apps = runningClaude
+        let url = apps.first?.bundleURL ?? NSWorkspace.shared.urlForApplication(withBundleIdentifier: claudeBundleID)
+        for app in apps { app.terminate() }
+        var waited = 0
+        while apps.contains(where: { !$0.isTerminated }), waited < 60 {
+            try? await Task.sleep(for: .milliseconds(250))
+            waited += 1
+        }
+        guard !apps.contains(where: { !$0.isTerminated }), let url else { return false }
+        do {
+            _ = try await NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    struct LaunchCheck {
+        /// Was Tagwerk am Eintrag in Claude Desktop repariert hat
+        var repaired: String?
+        /// Was nicht stimmt und nicht automatisch zu beheben war
+        var problem: String?
+    }
+
+    /// Beim Start von Tagwerk: Eintrag in Claude Desktop prüfen, Eindeutiges reparieren, den Server testen.
+    /// Geändert wird nur, wenn Tagwerk aus „Programme“ läuft und der Eintrag fehlt (nachdem Tagwerk ihn einmal angelegt
+    /// hatte), ins Leere zeigt oder auf eine Kopie außerhalb von „Programme“.
+    static func launchCheck() async -> LaunchCheck {
+        var result = LaunchCheck()
+        guard let server = serverURL else { return result }
+        removeQuarantine(from: server)
+        let configured = configuredDesktopCommand
+        if configured == serverPath { UserDefaults.standard.set(true, forKey: installedKey) }
+        guard locationWarning == nil else { return result }
+        if configured == nil {
+            guard UserDefaults.standard.bool(forKey: installedKey), FileManager.default.fileExists(atPath: desktopConfigURL.path) else { return result }
+            do {
+                try installInDesktop()
+                result.repaired = "Der Eintrag für Tagwerk in Claude Desktop fehlte und ist wieder da."
+            } catch {
+                result.problem = "Der Eintrag für Tagwerk in Claude Desktop fehlt, und Tagwerk konnte ihn nicht wieder anlegen: \(error)"
+                return result
+            }
+        } else if let configured, configured != serverPath {
+            let exists = FileManager.default.isExecutableFile(atPath: configured)
+            if !exists || !configured.hasPrefix("/Applications/") {
+                do {
+                    try installInDesktop()
+                    result.repaired = "Claude Desktop startete Tagwerk aus \(configured)\(exists ? "" : ", wo es kein Programm mehr gibt"). Jetzt ist die Kopie in „Programme“ eingetragen."
+                } catch {
+                    result.problem = "Claude Desktop startet Tagwerk aus \(configured), und Tagwerk konnte das nicht umstellen: \(error)"
+                    return result
+                }
+            }
+        }
+        // Nutzt Claude Desktop Tagwerk gar nicht, gibt es nichts zu testen
+        guard configuredDesktopCommand != nil else { return result }
+        let test = await testServer()
+        if !test.ok { result.problem = test.message }
+        return result
+    }
 
     /// Liegt in Tagwerk.app/Contents/MacOS neben der App, bei `swift run` im selben Build-Ordner.
     static var serverURL: URL? {
@@ -1263,6 +1356,7 @@ enum ClaudeIntegration {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let data = try JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
         try data.write(to: url, options: .atomic)
+        UserDefaults.standard.set(true, forKey: installedKey)
     }
 }
 

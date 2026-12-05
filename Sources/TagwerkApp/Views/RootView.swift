@@ -147,6 +147,26 @@ struct RootView: View {
         } message: {
             Text(model.lastError ?? "")
         }
+        // Eigener Platz für den Claude-Hinweis (zwei Alerts am selben View vertragen sich nicht immer)
+        .background {
+            Color.clear.alert(
+                model.claudeNotice?.title ?? "Claude",
+                isPresented: Binding(
+                    get: { model.claudeNotice != nil },
+                    set: { if !$0 { model.claudeNotice = nil } }
+                ),
+                presenting: model.claudeNotice
+            ) { notice in
+                if notice.offerRestart {
+                    Button("Claude Desktop neu starten") { model.restartClaude() }
+                    Button("Später", role: .cancel) {}
+                } else {
+                    Button("OK", role: .cancel) {}
+                }
+            } message: { notice in
+                Text(notice.message)
+            }
+        }
         .tint(Theme.accent)
     }
 

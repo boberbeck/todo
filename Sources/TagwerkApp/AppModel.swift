@@ -88,6 +88,8 @@ final class AppModel {
     var detailTaskID: UUID?
     /// Absturzbericht von macOS seit dem letzten Start, noch nicht gemeldet
     var pendingCrash: URL?
+    /// Hinweis zur Verbindung mit Claude Desktop (nach der Prüfung beim Start)
+    var claudeNotice: ClaudeNotice?
     var lastError: String?
 
     /// Aktuelle Uhrzeit, jede Sekunde aktualisiert. Nur lesen, wo ein Timer sichtbar läuft.
@@ -164,6 +166,60 @@ final class AppModel {
                 try? await Task.sleep(for: .seconds(20))
                 self?.updater.checkIfDue()
             }
+            checkClaudeConnection()
+        }
+    }
+
+    // MARK: Claude Desktop
+
+    /// Prüft beim Start die Verbindung zu Claude Desktop, repariert den Eintrag, wo es eindeutig ist, und meldet,
+    /// wenn Claude Desktop neu starten sollte oder etwas nicht stimmt.
+    private func checkClaudeConnection() {
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(4))
+            let check = await ClaudeIntegration.launchCheck()
+            guard let self else { return }
+            let defaults = UserDefaults.standard
+            let claudeRunning = ClaudeIntegration.isClaudeRunning
+            if let repaired = check.repaired {
+                AppLog.info("Claude", repaired)
+                claudeNotice = ClaudeNotice(
+                    title: "Claude-Anbindung repariert",
+                    message: repaired + (claudeRunning ? " Damit Claude es merkt, Claude Desktop einmal neu starten." : " Beim nächsten Start von Claude Desktop ist Tagwerk wieder da."),
+                    offerRestart: claudeRunning
+                )
+                return
+            }
+            if let problem = check.problem {
+                AppLog.warning("Claude", "Prüfung beim Start: \(problem)")
+                if defaults.string(forKey: ClaudeIntegration.lastProblemKey) != problem {
+                    defaults.set(problem, forKey: ClaudeIntegration.lastProblemKey)
+                    claudeNotice = ClaudeNotice(title: "Claude-Anbindung", message: problem + " (Einstellungen › Claude)", offerRestart: false)
+                }
+                return
+            }
+            defaults.removeObject(forKey: ClaudeIntegration.lastProblemKey)
+            if ClaudeIntegration.configuredDesktopCommand != nil { AppLog.info("Claude", "Prüfung beim Start: tagwerk-mcp antwortet") }
+            // Einmalig: Ein schon laufendes Claude Desktop hält noch den Server von vor diesem Update.
+            // Ab dieser Fassung wechselt der Server bei Updates selbst; danach ist kein Neustart mehr nötig.
+            if !defaults.bool(forKey: ClaudeIntegration.switchKnownKey) {
+                defaults.set(true, forKey: ClaudeIntegration.switchKnownKey)
+                if claudeRunning, ClaudeIntegration.configuredDesktopCommand != nil {
+                    claudeNotice = ClaudeNotice(
+                        title: "Claude Desktop einmal neu starten",
+                        message: "Claude Desktop nutzt noch den Tagwerk-Server von vor dem Update; daher kann die Verbindung hängen. Einmal neu starten, dann ist sie frisch. Ab jetzt wechselt der Server bei Updates von selbst auf die neue Fassung.",
+                        offerRestart: true
+                    )
+                }
+            }
+        }
+    }
+
+    func restartClaude() {
+        Task { @MainActor [weak self] in
+            let ok = await ClaudeIntegration.restartClaude()
+            AppLog.info("Claude", ok ? "Claude Desktop neu gestartet" : "Claude Desktop ließ sich nicht neu starten")
+            self?.showToast(ok ? "Claude Desktop startet neu" : "Claude Desktop bitte mit ⌘Q beenden und neu öffnen", symbol: ok ? "arrow.clockwise" : "exclamationmark.triangle")
         }
     }
 
@@ -3132,6 +3188,14 @@ final class AppModel {
 }
 
 /// Kurze Rückmeldung unten im Fenster.
+/// Hinweis zur Verbindung mit Claude Desktop, mit „Claude Desktop neu starten“, wenn das hilft.
+struct ClaudeNotice: Identifiable {
+    let id = UUID()
+    let title: String
+    let message: String
+    let offerRestart: Bool
+}
+
 struct Toast: Identifiable, Equatable {
     let id = UUID()
     let text: String

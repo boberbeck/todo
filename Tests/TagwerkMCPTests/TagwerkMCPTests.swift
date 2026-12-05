@@ -50,6 +50,28 @@ final class MCPServerTests: XCTestCase {
         XCTAssertEqual(response["id"] as? Int, 1)
     }
 
+    func testToolListMayChangeAfterUpdate() throws {
+        let (server, _) = makeServer()
+        let response = try send(server, ["jsonrpc": "2.0", "id": 1, "method": "initialize", "params": ["protocolVersion": "2025-06-18"]])
+        let capabilities = try XCTUnwrap((response["result"] as? [String: Any])?["capabilities"] as? [String: Any])
+        XCTAssertEqual((capabilities["tools"] as? [String: Any])?["listChanged"] as? Bool, true)
+    }
+
+    func testLineBufferKeepsUnfinishedInput() {
+        var buffer = LineBuffer(Data("{\"a\":1}\r\n{\"b\"".utf8))
+        XCTAssertTrue(buffer.hasLine)
+        XCTAssertEqual(buffer.nextLine(), #"{"a":1}"#)
+        XCTAssertFalse(buffer.hasLine)
+        XCTAssertNil(buffer.nextLine())
+        // Der Rest bleibt für die nächste Fassung oder den nächsten Lesevorgang
+        XCTAssertEqual(String(decoding: buffer.data, as: UTF8.self), #"{"b""#)
+        buffer.append(Data(":2}\n\nü".utf8))
+        XCTAssertEqual(buffer.nextLine(), #"{"b":2}"#)
+        XCTAssertEqual(buffer.nextLine(), "")
+        XCTAssertEqual(buffer.rest(), "ü")
+        XCTAssertNil(buffer.rest())
+    }
+
     func testUnknownVersionFallsBackToDefault() throws {
         let (server, _) = makeServer()
         let response = try send(server, ["jsonrpc": "2.0", "id": "a", "method": "initialize", "params": ["protocolVersion": "1999-01-01"]])
