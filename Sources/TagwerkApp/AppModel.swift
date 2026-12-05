@@ -3187,7 +3187,6 @@ final class AppModel {
     }
 }
 
-/// Kurze Rückmeldung unten im Fenster.
 /// Hinweis zur Verbindung mit Claude Desktop, mit „Claude Desktop neu starten“, wenn das hilft.
 struct ClaudeNotice: Identifiable {
     let id = UUID()
@@ -3196,6 +3195,7 @@ struct ClaudeNotice: Identifiable {
     let offerRestart: Bool
 }
 
+/// Kurze Rückmeldung unten im Fenster.
 struct Toast: Identifiable, Equatable {
     let id = UUID()
     let text: String
