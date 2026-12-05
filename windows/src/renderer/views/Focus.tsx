@@ -1,4 +1,4 @@
-// Fokus: eine Aufgabe, große Uhr, Pomodoro, Erledigt und Nächste, dazu Musik (Spotify oder Internetradio).
+// Fokus: eine Aufgabe, große Uhr, Pomodoro, Erledigt und Nächste, dazu Musik (Klangwelt, Internetradio, Spotify, YouTube).
 import { useEffect, useState } from "react";
 import * as D from "../../core/localDate";
 import * as Plan from "../../core/dayPlan";
@@ -8,9 +8,11 @@ import { format, trackedTask } from "../../core/timeMath";
 import { running } from "../../core/timerLogic";
 import type { AppState } from "../../shared/state";
 import { call } from "../api";
-import { Icon } from "../components/common";
+import { Icon, Switch } from "../components/common";
 import type { TaskActions } from "../components/tasks";
-import { RADIO_STATIONS, useMusicControl, type MusicControl } from "../music";
+import { historyKey, historyTitle, parseYouTube, SOUNDSCAPE_MODES } from "../../core/focusSources";
+import { RADIO_STATIONS, SOURCE_LABEL, useMusicControl, type MusicControl, type MusicSource } from "../music";
+import { YouTubePlayer } from "../youtube";
 
 function focusTask(state: AppState): TaskItem | undefined {
   const { data } = state;
@@ -108,62 +110,161 @@ export function Focus({ state, now, actions }: { state: AppState; now: number; a
   );
 }
 
+const TABS: MusicSource[] = ["soundscape", "radio", "spotify", "youtube"];
+const TAB_NOTE: Record<MusicSource, string> = {
+  soundscape: "Erzeugt von Tagwerk, offline",
+  radio: "Werbefrei, überwiegend ohne Gesang",
+  spotify: "Über die Spotify-App",
+  youtube: "Player bleibt im Fokus sichtbar",
+  none: "",
+};
+
+function ago(ms: number, now = Date.now()): string {
+  const minutes = Math.round((now - ms) / 60_000);
+  if (minutes < 1) return "gerade eben";
+  if (minutes < 60) return `vor ${minutes} Min.`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `vor ${hours} Std.`;
+  const days = Math.round(hours / 24);
+  return days === 1 ? "gestern" : `vor ${days} Tagen`;
+}
+
 function MusicBar({ state, music }: { state: AppState; music: MusicControl }) {
+  const { settings } = state;
+  const source = music.source;
   const [picking, setPicking] = useState(false);
-  const [link, setLink] = useState(state.settings.spotifyLink);
-  const [valid, setValid] = useState<boolean | null>(null);
-  const source = state.settings.musicSource;
+  const [tab, setTab] = useState<MusicSource>(source === "none" ? "soundscape" : source);
+  const [spotifyDraft, setSpotifyDraft] = useState(settings.spotifyLink);
+  const [spotifyValid, setSpotifyValid] = useState<boolean | null>(null);
+  const [youtubeDraft, setYoutubeDraft] = useState("");
   useEffect(() => {
     let alive = true;
-    void call("spotifyURI", link).then((uri) => alive && setValid(link.trim() ? !!uri : null));
+    void call("spotifyURI", spotifyDraft).then((uri) => alive && setSpotifyValid(spotifyDraft.trim() ? !!uri : null));
     return () => { alive = false; };
-  }, [link]);
+  }, [spotifyDraft]);
+  // Liegt ein YouTube-Link in der Zwischenablage, gleich vorschlagen
+  useEffect(() => {
+    if (!picking || tab !== "youtube" || youtubeDraft) return;
+    void call("youtubeFromClipboard").then((text) => text && setYoutubeDraft(text));
+  }, [picking, tab]); // eslint-disable-line react-hooks/exhaustive-deps
+  const open = () => {
+    setTab(source === "none" ? "soundscape" : source);
+    setPicking(!picking);
+  };
+  const youtubeOK = !!parseYouTube(youtubeDraft);
+  const playYouTube = (link: string) => {
+    if (!parseYouTube(link)) return;
+    music.chooseYouTube(link);
+    setYoutubeDraft("");
+    setPicking(false);
+  };
+  const showPlayer = source === "youtube" && !!music.youtube.link;
+
   return (
-    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 8 }}>
+    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 10 }}>
+      {showPlayer && <YouTubePlayer connection={music.youtube} />}
       <div className="musicbar">
-        <Icon name="music" />
-        <div className="mtitle">
-          <div>{source === "none" ? "Keine Musik" : music.title ?? (source === "spotify" ? "Spotify" : "Internetradio")}</div>
-          <div className="faint small">{source === "none" ? "Spotify oder Internetradio wählen" : music.subtitle ?? ""}</div>
+        <span className={`micon ${music.playing ? "on" : ""}`}><Icon name="music" /></span>
+        <div className="mtitle" style={{ cursor: "pointer" }} title="Musik wählen" onClick={open}>
+          <div>{source === "none" ? "Keine Musik" : music.title ?? SOURCE_LABEL[source]}</div>
+          <div className="faint small">{source === "none" ? "Klangwelt, Internetradio, Spotify oder YouTube wählen" : music.subtitle ?? ""}</div>
         </div>
         {source !== "none" && (
           <>
             <button className="icon-btn" title={music.playing ? "Pause" : "Abspielen"} onClick={music.toggle}><Icon name={music.playing ? "pause" : "play"} /></button>
-            {music.canSkip && <button className="icon-btn" title="Nächster Titel" onClick={music.next}><Icon name="next" /></button>}
+            {music.canSkip && <button className="icon-btn" title={source === "youtube" ? "Nächstes Video der Playlist" : "Nächster Titel"} onClick={music.next}><Icon name="next" /></button>}
           </>
         )}
-        <button className="btn small ghost" onClick={() => setPicking(!picking)}>Wählen</button>
+        <button className="btn small ghost" onClick={open}>Wählen</button>
       </div>
-      {music.problem && <div className="small" style={{ color: "var(--warning)" }}>{music.problem}</div>}
+      {music.problem && <div className="small" style={{ color: "var(--warning)", maxWidth: 520 }}>{music.problem}</div>}
       {picking && (
-        <div className="card" style={{ padding: 14, width: 520, textAlign: "left", display: "flex", flexDirection: "column", gap: 10 }}>
-          <div style={{ display: "flex", gap: 6 }}>
-            {(["spotify", "radio", "none"] as const).map((s) => (
-              <button key={s} className={`btn small ${source === s ? "primary" : ""}`} onClick={() => call("updateSettings", { musicSource: s })}>
-                {s === "spotify" ? "Spotify" : s === "radio" ? "Internetradio" : "Keine Musik"}
-              </button>
+        <div className="card musicpicker">
+          <div className="mtabs">
+            {TABS.map((t) => (
+              <button key={t} className={tab === t ? "active" : ""} onClick={() => setTab(t)}>{SOURCE_LABEL[t]}</button>
             ))}
           </div>
-          {source === "spotify" && (
+          <div className="faint small">{TAB_NOTE[tab]}</div>
+
+          {tab === "soundscape" && (
+            <>
+              {SOUNDSCAPE_MODES.map((m) => (
+                <MusicRow key={m.id} title={m.label} subtitle={m.detail} selected={source === "soundscape" && settings.soundscapeMode === m.id}
+                  onClick={() => { music.chooseSoundscape(m.id); setPicking(false); }} />
+              ))}
+              <div className="mopts">
+                <label><Switch on={settings.soundscapeAdaptTime} onChange={(v) => call("updateSettings", { soundscapeAdaptTime: v })} /> An die Tageszeit anpassen</label>
+                <label><Switch on={settings.soundscapeAdaptActivity} onChange={(v) => call("updateSettings", { soundscapeAdaptActivity: v })} /> Beim Tippen lebendiger</label>
+              </div>
+              <div className="faint small">Passt sich an: gerade {music.mood.description}</div>
+            </>
+          )}
+
+          {tab === "radio" && RADIO_STATIONS.map((s) => (
+            <MusicRow key={s.id} title={s.name} subtitle={s.detail} selected={source === "radio" && settings.radioStation === s.id}
+              onClick={() => { music.chooseRadio(s.id); setPicking(false); }} />
+          ))}
+
+          {tab === "spotify" && (
             <>
               <div style={{ display: "flex", gap: 8 }}>
-                <input className="field" value={link} placeholder="https://open.spotify.com/playlist/…" onChange={(e) => setLink(e.target.value)} />
-                <button className="btn" disabled={!valid} onClick={() => { void call("updateSettings", { spotifyLink: link.trim() }); setPicking(false); }}>Übernehmen</button>
+                <input className="field" value={spotifyDraft} placeholder="Spotify-Link einfügen" onChange={(e) => setSpotifyDraft(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === "Enter" && spotifyValid) { music.chooseSpotify(spotifyDraft); setPicking(false); } }} />
+                <button className="btn" disabled={!spotifyValid} onClick={() => { music.chooseSpotify(spotifyDraft); setPicking(false); }}>Abspielen</button>
               </div>
               <div className="faint small">
-                {valid === false ? "Das ist kein Spotify-Link für eine Playlist, ein Album oder einen Podcast." :
-                  "In Spotify „Teilen › Link kopieren“, hier einfügen. Tagwerk öffnet die Playlist in der Spotify-App und steuert Wiedergabe, Pause und nächsten Titel über Windows; der laufende Titel steht hier."}
+                {spotifyValid === false ? "Das ist kein Spotify-Link für eine Playlist, ein Album oder einen Podcast." :
+                  "In Spotify bei einer Playlist, einem Album oder Podcast „Teilen › Link kopieren“, hier einfügen. Gespielt wird in der Spotify-App; Tagwerk steuert Wiedergabe, Pause und nächsten Titel über Windows."}
               </div>
             </>
           )}
-          {source === "radio" && RADIO_STATIONS.map((s) => (
-            <div key={s.id} className="subtask" style={{ cursor: "pointer", color: state.settings.radioStation === s.id ? "var(--text)" : undefined }}
-              onClick={() => { void call("updateSettings", { radioStation: s.id }); setPicking(false); }}>
-              <span style={{ flex: 1 }}>{s.name}</span><span className="faint small">{s.detail}</span>
-              {state.settings.radioStation === s.id && <Icon name="check" size={14} />}
-            </div>
-          ))}
+
+          {tab === "youtube" && (
+            <>
+              <div style={{ display: "flex", gap: 8 }}>
+                <input className="field" value={youtubeDraft} placeholder="YouTube-Link einfügen" onChange={(e) => setYoutubeDraft(e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && playYouTube(youtubeDraft)} />
+                <button className="btn" disabled={!youtubeOK} onClick={() => playYouTube(youtubeDraft)}>Abspielen</button>
+              </div>
+              {youtubeDraft.trim() && !youtubeOK && <div className="small" style={{ color: "var(--warning)" }}>Das ist kein Link zu einem YouTube-Video oder einer Playlist.</div>}
+              {settings.youtubeHistory.length > 0 && (
+                <>
+                  <div className="faint small" style={{ marginTop: 4 }}>Zuletzt gespielt</div>
+                  {settings.youtubeHistory.map((entry) => {
+                    const current = source === "youtube" && historyKey(entry.link) === historyKey(settings.youtubeLink);
+                    return (
+                      <MusicRow key={entry.link + entry.lastPlayed} title={historyTitle(entry)} subtitle={ago(entry.lastPlayed)}
+                        selected={current} onClick={() => playYouTube(entry.link)}
+                        onRemove={() => call("updateSettings", { youtubeHistory: settings.youtubeHistory.filter((e) => e !== entry) })} />
+                    );
+                  })}
+                </>
+              )}
+              <div className="faint small">Video, Livestream oder Playlist. YouTube verlangt einen sichtbaren Player: er steht hier im Fokus und hält an, wenn du den Fokus verlässt.</div>
+            </>
+          )}
+
+          <div style={{ display: "flex", justifyContent: "flex-end" }}>
+            {source !== "none" && <button className="btn small ghost" onClick={() => { music.chooseNone(); setPicking(false); }}>Keine Musik</button>}
+          </div>
         </div>
+      )}
+    </div>
+  );
+}
+
+/** Eine Zeile in der Musikauswahl: Titel, Zusatz, Haken wenn gewählt, optional Entfernen. */
+function MusicRow({ title, subtitle, selected, onClick, onRemove }: { title: string; subtitle?: string; selected: boolean; onClick: () => void; onRemove?: () => void }) {
+  return (
+    <div className={`mrow ${selected ? "selected" : ""}`} onClick={onClick}>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div className="ellipsis">{title}</div>
+        {subtitle && <div className="faint small ellipsis">{subtitle}</div>}
+      </div>
+      {selected && <span style={{ color: "var(--accent)" }}><Icon name="check" size={14} /></span>}
+      {onRemove && (
+        <button className="icon-btn mremove" title="Aus dem Verlauf entfernen" onClick={(e) => { e.stopPropagation(); onRemove(); }}><Icon name="x" size={12} /></button>
       )}
     </div>
   );

@@ -6,6 +6,7 @@ import type { Settings as S } from "../../shared/settings";
 import type { AppState } from "../../shared/state";
 import { call } from "../api";
 import { Switch } from "../components/common";
+import { SOUNDSCAPE_MODES } from "../../core/focusSources";
 import { RADIO_STATIONS } from "../music";
 
 const TABS = ["Allgemein", "Fokus", "ManageEngine", "Outlook", "Claude", "Stream Deck", "Daten", "Protokoll"] as const;
@@ -118,9 +119,29 @@ function FocusSettings({ s, set }: { s: S; set: (p: Partial<S>) => void }) {
         <span className="lbl">Quelle</span>
         <select className="field" style={{ maxWidth: 220 }} value={s.musicSource} onChange={(e) => set({ musicSource: e.target.value as S["musicSource"] })}>
           <option value="none">Keine Musik</option>
-          <option value="spotify">Spotify</option>
+          <option value="soundscape">Klangwelt</option>
           <option value="radio">Internetradio</option>
+          <option value="spotify">Spotify</option>
+          <option value="youtube">YouTube</option>
         </select>
+        {s.musicSource === "soundscape" && (
+          <>
+            <span className="lbl">Stimmung</span>
+            <select className="field" style={{ maxWidth: 360 }} value={s.soundscapeMode} onChange={(e) => set({ soundscapeMode: e.target.value as S["soundscapeMode"] })}>
+              {SOUNDSCAPE_MODES.map((m) => <option key={m.id} value={m.id}>{m.label} · {m.detail}</option>)}
+            </select>
+            <span className="lbl">An die Tageszeit anpassen</span>
+            <Switch on={s.soundscapeAdaptTime} onChange={(v) => set({ soundscapeAdaptTime: v })} />
+            <span className="lbl">Beim Tippen lebendiger</span>
+            <Switch on={s.soundscapeAdaptActivity} onChange={(v) => set({ soundscapeAdaptActivity: v })} />
+          </>
+        )}
+        {s.musicSource === "youtube" && (
+          <>
+            <span className="lbl">YouTube-Link</span>
+            <input className="field" placeholder="https://www.youtube.com/watch?v=…" value={s.youtubeLink} onChange={(e) => set({ youtubeLink: e.target.value })} />
+          </>
+        )}
         {s.musicSource === "spotify" && (
           <>
             <span className="lbl">Spotify-Link</span>
@@ -144,7 +165,8 @@ function FocusSettings({ s, set }: { s: S; set: (p: Partial<S>) => void }) {
         Spotify: In der Spotify-App bei einer Playlist, einem Album oder Podcast „Teilen › Link kopieren“ und hier einfügen. Tagwerk öffnet ihn in der Spotify-App
         und steuert Wiedergabe, Pause und nächsten Titel über die Windows-Mediensteuerung; der laufende Titel steht im Fokus. Spielte Spotify gerade etwas anderes,
         öffnet Tagwerk die Playlist; falls Spotify dann noch den alten Titel spielt, einmal in Spotify auf die Playlist ▶ klicken. Internetradio: werbefreie Sender
-        von SomaFM, überwiegend ohne Gesang.
+        von SomaFM, überwiegend ohne Gesang. Klangwelt: erzeugt Tagwerk selbst, offline und endlos; morgens heller, abends tiefer und langsamer, beim Tippen
+        etwas lebendiger. YouTube: Video, Livestream oder Playlist im offiziellen Player; YouTube verlangt, dass er zu sehen ist, deshalb spielt er im Fokus.
       </p>
     </>
   );

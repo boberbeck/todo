@@ -2,7 +2,7 @@
 // überall (Strg+Alt+Leertaste), Mitteilungen für Pomodoro, Claude-Anbindung und die Daten im Ordner %APPDATA%\Tagwerk.
 import {
   app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, net, Notification, powerMonitor,
-  shell, Tray,
+  session, shell, Tray,
 } from "electron";
 import fs from "node:fs";
 import path from "node:path";
@@ -16,6 +16,7 @@ import * as Spotify from "./spotify";
 import * as StreamDeck from "./streamdeck";
 import { transcriptText } from "./transcript";
 import { meetingPrompt, type MeetingContext } from "../core/meetings";
+import { parseYouTube, YOUTUBE_ORIGIN } from "../core/focusSources";
 import { Updater } from "./updater";
 
 const isDev = !app.isPackaged;
@@ -59,7 +60,11 @@ function createMainWindow(route = "/") {
     icon: assetPath("icon.png"),
     autoHideMenuBar: true,
     // Musik, Gong und Uhr laufen auch, wenn das Fenster im Infobereich liegt
-    webPreferences: { preload: path.join(app.getAppPath(), "dist", "preload.js"), contextIsolation: true, sandbox: false, backgroundThrottling: false },
+    webPreferences: {
+      preload: path.join(app.getAppPath(), "dist", "preload.js"), contextIsolation: true, sandbox: false, backgroundThrottling: false,
+      // nur für den sichtbaren YouTube-Player im Fokus (eigene Sitzung, ohne Zugriff auf Tagwerk)
+      webviewTag: true,
+    },
   });
   mainWindow.removeMenu();
   void mainWindow.loadURL(rendererURL(route));
@@ -148,7 +153,7 @@ async function installStreamDeckPlugin(): Promise<string> {
   return "Stream Deck öffnet sich und installiert das Plugin, mit Schlüssel. Danach die Tagwerk-Aktionen auf Tasten oder Drehregler ziehen, fertig.";
 }
 
-/** Musik steuert das Fenster (Radio spielt dort); ohne Fenster Spotify direkt. */
+/** Musik steuert das Fenster (Klangwelt, Radio und YouTube spielen dort); ohne Fenster Spotify direkt. */
 function sendMusic(command: "toggle" | "next") {
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send("music", command);
@@ -240,6 +245,8 @@ function createTray() {
 
 function registerShortcut() {
   globalShortcut.unregisterAll();
+  mediaKeysOn = false;
+  updateMediaKeys();
   const accelerator = model.settings.quickCaptureShortcut;
   if (!accelerator) return;
   try {
@@ -248,6 +255,33 @@ function registerShortcut() {
     }
   } catch (error) {
     log("warning", "Kürzel", `${accelerator}: ${(error as Error).message}`);
+  }
+}
+
+// Medientasten (Play/Pause, Weiter) steuern Musik, die in Tagwerk spielt (Klangwelt, Radio, YouTube): solange sie spielt
+// und eine Viertelstunde nach dem Anhalten. Danach gehören die Tasten wieder anderen Apps; Spotify steuert sie ohnehin selbst.
+let mediaKeysOn = false;
+let mediaKeysUntil = 0;
+const IN_APP_SOURCES = ["Klangwelt", "Internetradio", "YouTube"];
+
+function updateMediaKeys() {
+  const inApp = IN_APP_SOURCES.includes(musicInfo.source);
+  if (inApp && musicInfo.state === "spielt") mediaKeysUntil = Date.now() + 15 * 60_000;
+  const want = inApp && musicInfo.state !== "aus" && Date.now() < mediaKeysUntil;
+  if (want === mediaKeysOn) return;
+  if (want) {
+    try {
+      const playPause = globalShortcut.register("MediaPlayPause", () => sendMusic("toggle"));
+      const next = globalShortcut.register("MediaNextTrack", () => sendMusic("next"));
+      mediaKeysOn = playPause || next;
+      if (!mediaKeysOn) log("warning", "Medientasten", "Play/Pause ist von einer anderen App belegt");
+    } catch (error) {
+      log("warning", "Medientasten", (error as Error).message);
+    }
+  } else {
+    globalShortcut.unregister("MediaPlayPause");
+    globalShortcut.unregister("MediaNextTrack");
+    mediaKeysOn = false;
   }
 }
 
@@ -426,8 +460,16 @@ function commands(): Record<string, (...args: any[]) => unknown> {
     controlToken: () => controlToken(),
     controlURL: (action) => `http://127.0.0.1:${m.settings.controlPort}/tagwerk/${controlToken()}/${String(action)}`,
     controlRefresh: () => refreshControlInfo(),
+    // Klangwelt: Sekunden seit der letzten Eingabe (Tippen macht sie lebendiger)
+    inputIdleSeconds: () => powerMonitor.getSystemIdleTime(),
+    // YouTube im Fokus: Link aus der Zwischenablage vorschlagen, wenn dort einer liegt
+    youtubeFromClipboard: async () => {
+      const text = (await clipboard.readText()).trim();
+      return text.length <= 500 && parseYouTube(text) ? text : null;
+    },
     musicReport: (info) => {
       if (info && typeof info === "object") musicInfo = { ...musicInfo, ...info };
+      updateMediaKeys();
     },
   };
 }
@@ -438,7 +480,45 @@ function notify(title: string, body: string, sound?: string) {
   for (const window of BrowserWindow.getAllWindows()) window.webContents.send("chime", sound ?? "resume");
 }
 
+/** YouTube-Player im Fokus: eigene Sitzung, eingeschränkte Gast-Seite, Links öffnen im Browser. */
+const YOUTUBE_PARTITION = "persist:youtube";
+
+function guardWebviews() {
+  const youtube = session.fromPartition(YOUTUBE_PARTITION);
+  youtube.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+  // Der Player meldet sich mit der Herkunft von Tagwerk (YouTube verlangt eine, sonst Fehler 153)
+  youtube.webRequest.onBeforeSendHeaders(
+    { urls: ["https://www.youtube.com/*", "https://www.youtube-nocookie.com/*"] },
+    (details, callback) => {
+      const headers = details.requestHeaders;
+      if (!headers.Referer && !headers.referer) headers.Referer = `${YOUTUBE_ORIGIN}/`;
+      callback({ requestHeaders: headers });
+    },
+  );
+  app.on("web-contents-created", (_event, contents) => {
+    contents.on("will-attach-webview", (event, webPreferences, params) => {
+      // Nur der leere Player in der YouTube-Sitzung, ohne Node und ohne eigenes preload
+      delete webPreferences.preload;
+      webPreferences.nodeIntegration = false;
+      webPreferences.nodeIntegrationInSubFrames = false;
+      webPreferences.contextIsolation = true;
+      webPreferences.sandbox = true;
+      if (params.partition !== YOUTUBE_PARTITION || (params.src && params.src !== "about:blank")) event.preventDefault();
+    });
+    if (contents.getType() !== "webview") return;
+    contents.setWindowOpenHandler(({ url }) => {
+      if (/^https:\/\//.test(url)) void shell.openExternal(url);
+      return { action: "deny" };
+    });
+    contents.on("will-navigate", (event, url) => {
+      event.preventDefault();
+      if (/^https:\/\//.test(url)) void shell.openExternal(url);
+    });
+  });
+}
+
 app.whenReady().then(() => {
+  guardWebviews();
   const dataDir = process.env.TAGWERK_DATA || app.getPath("userData");
   setLogFile(dataDir);
   const secrets = new Secrets(path.join(dataDir, "zugang.bin"));
@@ -501,6 +581,7 @@ app.whenReady().then(() => {
     }
   }, 30_000);
   setInterval(updateTray, 30_000);
+  setInterval(updateMediaKeys, 60_000);
   powerMonitor.on("resume", () => model.idleDetected(powerMonitor.getSystemIdleTime()));
 
   if (isDev && process.env.TAGWERK_OPEN_DEVTOOLS) mainWindow?.webContents.openDevTools({ mode: "detach" });

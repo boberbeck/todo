@@ -98,7 +98,7 @@ export function App() {
   const base = "/" + route.split("/")[1];
 
   return (
-    <MusicProvider state={state}>
+    <MusicProvider state={state} onNeedPlayer={() => go("/focus")}>
     <div className="app">
       <div className="topbar">
         <div className="brand"><span style={{ color: "var(--accent)" }}><Icon name="sun" size={20} /></span>Tagwerk</div>

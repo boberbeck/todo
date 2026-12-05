@@ -146,6 +146,23 @@ label.row { display: flex; align-items: center; gap: 10px; }
 .musicbar { display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 14px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); min-width: 360px; max-width: 560px; }
 .musicbar .mtitle { flex: 1; text-align: left; min-width: 0; }
 .musicbar .mtitle div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.musicbar .micon { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: rgba(255, 255, 255, 0.05); color: var(--tertiary); flex: none; }
+.musicbar .micon.on { color: var(--secondary); }
+.musicpicker { padding: 14px; width: 520px; max-width: calc(100vw - 40px); text-align: left; display: flex; flex-direction: column; gap: 8px; }
+.mtabs { display: flex; gap: 4px; padding: 3px; border-radius: 10px; background: rgba(255, 255, 255, 0.04); }
+.mtabs button { flex: 1; border: 0; background: transparent; color: var(--secondary); padding: 6px 8px; border-radius: 8px; cursor: pointer; font: inherit; }
+.mtabs button:hover { color: var(--text); }
+.mtabs button.active { background: var(--raised); color: var(--text); }
+.mrow { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 8px; cursor: pointer; }
+.mrow:hover { background: rgba(255, 255, 255, 0.04); }
+.mrow.selected { background: rgba(255, 255, 255, 0.07); }
+.mrow .mremove { width: 24px; height: 24px; visibility: hidden; }
+.mrow:hover .mremove { visibility: visible; }
+.mopts { display: flex; flex-direction: column; gap: 8px; padding: 6px 10px; }
+.mopts label { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+input[type="range"], input[type="checkbox"] { accent-color: var(--accent); }
+.ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ytplayer { display: flex; border-radius: 10px; overflow: hidden; border: 1px solid var(--border); background: #000; }
 
 /* Dialoge */
 .overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.45); display: grid; place-items: center; z-index: 50; }

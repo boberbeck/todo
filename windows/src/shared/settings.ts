@@ -1,5 +1,6 @@
 // Einstellungen (wie UserDefaults auf dem Mac), als JSON im Datenordner. Geheimnisse liegen getrennt (secrets).
 import type { AuthKind, WorklogVariant } from "../core/manageEngine";
+import type { SoundscapeMode, YouTubeHistoryEntry } from "../core/focusSources";
 import type { RoundingMode } from "../core/timeMath";
 
 export interface Settings {
@@ -30,9 +31,14 @@ export interface Settings {
   closeToTray: boolean;
   lastBackupDay: string | null;
   reflections: Record<string, string>;
-  musicSource: "none" | "spotify" | "radio";
+  musicSource: "none" | "spotify" | "radio" | "youtube" | "soundscape";
   spotifyLink: string;
   radioStation: string;
+  youtubeLink: string;
+  youtubeHistory: YouTubeHistoryEntry[];
+  soundscapeMode: SoundscapeMode;
+  soundscapeAdaptTime: boolean;
+  soundscapeAdaptActivity: boolean;
   musicAutoPlay: boolean;
   musicPauseWithTimer: boolean;
   updateAuto: boolean;
@@ -80,6 +86,11 @@ export const DEFAULT_SETTINGS: Settings = {
   musicSource: "none",
   spotifyLink: "",
   radioStation: "dronezone",
+  youtubeLink: "",
+  youtubeHistory: [],
+  soundscapeMode: "focus",
+  soundscapeAdaptTime: true,
+  soundscapeAdaptActivity: true,
   musicAutoPlay: true,
   musicPauseWithTimer: true,
   updateAuto: true,
